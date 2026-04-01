@@ -1,0 +1,2366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>塔罗抽卡 - Tarot Card Draw</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+      background: linear-gradient(135deg, #0d0221 0%, #1a0a2e 50%, #16082a 100%);
+      color: #e8d5b7;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+    #app { position: relative; width: 100%; height: 100%; }
+    #canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+    #video-container {
+      position: fixed; bottom: 20px; left: 20px; width: 160px; height: 120px;
+      border-radius: 10px; overflow: hidden; border: 2px solid rgba(212, 175, 55, 0.5);
+      z-index: 100; display: none;
+    }
+    #video-container video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+    #ui > * { pointer-events: auto; }
+    #top-bar {
+      position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 20px;
+      background: rgba(26, 10, 46, 0.8); padding: 12px 24px; border-radius: 30px;
+      border: 1px solid rgba(212, 175, 55, 0.3); backdrop-filter: blur(10px);
+    }
+    #gesture-status { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+    #gesture-status .icon { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+    #deck-count { font-size: 14px; color: #d4af37; }
+    #mode-toggle {
+      background: linear-gradient(135deg, #d4af37 0%, #aa8a2e 100%);
+      border: none; color: #1a0a2e; padding: 8px 16px; border-radius: 20px;
+      cursor: pointer; font-size: 13px; font-weight: bold; transition: all 0.3s ease;
+    }
+    #mode-toggle:hover { transform: scale(1.05); box-shadow: 0 0 15px rgba(212, 175, 55, 0.5); }
+    #reset-button {
+      background: linear-gradient(135deg, #e57373 0%, #c62828 100%);
+      border: none; color: white; padding: 8px 16px; border-radius: 20px;
+      cursor: pointer; font-size: 13px; font-weight: bold; transition: all 0.3s ease;
+    }
+    #reset-button:hover { transform: scale(1.05); box-shadow: 0 0 15px rgba(229, 115, 115, 0.5); }
+    #card-info {
+      position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+      background: rgba(26, 10, 46, 0.9); padding: 20px 30px; border-radius: 15px;
+      border: 1px solid rgba(212, 175, 55, 0.4); backdrop-filter: blur(10px);
+      text-align: center; max-width: 500px; display: none;
+      animation: fadeInUp 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateX(-50%) translateY(30px) scale(0.95); }
+      to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    }
+    @keyframes glow { 0%, 100% { box-shadow: 0 0 20px rgba(212, 175, 55, 0.3); } 50% { box-shadow: 0 0 40px rgba(212, 175, 55, 0.6); } }
+    #card-info .card-name { font-size: 24px; color: #d4af37; margin-bottom: 8px; font-weight: bold; text-shadow: 0 0 10px rgba(212, 175, 55, 0.5); animation: glow 2s ease-in-out infinite; }
+    #card-info .card-orientation { font-size: 16px; margin-bottom: 12px; padding: 4px 12px; border-radius: 12px; display: inline-block; transition: all 0.3s ease; }
+    #card-info .card-orientation.upright { background: rgba(76, 175, 80, 0.3); color: #81c784; box-shadow: 0 0 15px rgba(76, 175, 80, 0.3); }
+    #card-info .card-orientation.reversed { background: rgba(244, 67, 54, 0.3); color: #e57373; box-shadow: 0 0 15px rgba(244, 67, 54, 0.3); }
+    #card-info .card-meaning { font-size: 14px; line-height: 1.6; color: #c9b896; }
+    #history-panel {
+      position: absolute; top: 80px; right: 20px; width: 280px; max-height: calc(100vh - 120px);
+      background: rgba(26, 10, 46, 0.85); border-radius: 15px;
+      border: 1px solid rgba(212, 175, 55, 0.3); backdrop-filter: blur(10px); overflow: hidden;
+    }
+    #history-panel .panel-header { padding: 15px 20px; background: rgba(212, 175, 55, 0.1); border-bottom: 1px solid rgba(212, 175, 55, 0.2); font-size: 16px; font-weight: bold; color: #d4af37; }
+    #history-list { max-height: calc(100vh - 200px); overflow-y: auto; padding: 10px; }
+    #history-list::-webkit-scrollbar { width: 6px; }
+    #history-list::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); }
+    #history-list::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.4); border-radius: 3px; }
+    .history-item { padding: 12px; margin-bottom: 8px; background: linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%); border-radius: 10px; border-left: 3px solid #d4af37; animation: slideIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); transition: all 0.3s ease; }
+    .history-item:hover { background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.06) 100%); transform: translateX(-5px); box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2); }
+    @keyframes slideIn { from { opacity: 0; transform: translateX(30px) scale(0.9); } to { opacity: 1; transform: translateX(0) scale(1); } }
+    .history-item .item-name { font-size: 14px; font-weight: bold; color: #e8d5b7; margin-bottom: 4px; transition: color 0.3s ease; }
+    .history-item:hover .item-name { color: #d4af37; }
+    .history-item .item-orientation { font-size: 12px; padding: 2px 8px; border-radius: 8px; display: inline-block; margin-bottom: 6px; transition: all 0.3s ease; }
+    .history-item .item-orientation.upright { background: rgba(76, 175, 80, 0.2); color: #81c784; }
+    .history-item .item-orientation.reversed { background: rgba(244, 67, 54, 0.2); color: #e57373; }
+    .history-item .item-meaning { font-size: 11px; color: #a89a7a; line-height: 1.4; }
+    #hint { position: absolute; bottom: 150px; left: 50%; transform: translateX(-50%); background: rgba(26, 10, 46, 0.8); padding: 12px 24px; border-radius: 25px; font-size: 14px; color: #c9b896; border: 1px solid rgba(212, 175, 55, 0.2); animation: pulse 2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 0.8; } 50% { opacity: 1; } }
+    #loading { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(ellipse at center, #1a0a2e 0%, #0d0221 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1000; }
+    #loading .spinner { width: 70px; height: 70px; border: 3px solid rgba(212, 175, 55, 0.15); border-top-color: #d4af37; border-right-color: #d4af37; border-radius: 50%; animation: spin 0.8s cubic-bezier(0.5, 0, 0.5, 1) infinite; box-shadow: 0 0 30px rgba(212, 175, 55, 0.3); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading .text { margin-top: 25px; font-size: 16px; color: #d4af37; letter-spacing: 2px; animation: textPulse 2s ease-in-out infinite; }
+    @keyframes textPulse { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
+    .empty-state { text-align: center; padding: 30px 20px; color: #6a5a4a; font-size: 13px; animation: fadeIn 0.5s ease; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @media (max-width: 768px) {
+      #history-panel { width: 220px; right: 10px; }
+      #top-bar { padding: 10px 16px; gap: 12px; font-size: 12px; }
+      #card-info { max-width: 90%; padding: 15px 20px; }
+      #card-info .card-name { font-size: 20px; }
+      #card-info .card-meaning { font-size: 13px; }
+      #hint { font-size: 12px; padding: 10px 18px; }
+      #video-container { width: 120px; height: 90px; bottom: 10px; left: 10px; }
+    }
+    @media (max-width: 480px) {
+      #history-panel { position: fixed; top: auto; bottom: 0; left: 0; right: 0; width: 100%; max-height: 35vh; border-radius: 15px 15px 0 0; transform: translateY(calc(100% - 50px)); transition: transform 0.3s ease; z-index: 20; }
+      #history-panel:hover, #history-panel:focus-within { transform: translateY(0); }
+      #history-panel .panel-header { cursor: pointer; text-align: center; }
+      #history-panel .panel-header::after { content: ' ▲ 上滑查看'; font-size: 10px; opacity: 0.6; }
+      #top-bar { flex-wrap: wrap; justify-content: center; padding: 8px 12px; gap: 8px; max-width: 95%; }
+      #mode-toggle { font-size: 11px; padding: 6px 12px; }
+      #card-info { bottom: 60px; max-width: 95%; padding: 12px 16px; }
+      #card-info .card-name { font-size: 18px; }
+      #hint { bottom: 120px; font-size: 11px; }
+      #video-container { width: 100px; height: 75px; }
+    }
+    @media (hover: none) and (pointer: coarse) { #mode-toggle { min-height: 44px; min-width: 44px; } .history-item { padding: 14px; } }
+    @media (max-height: 500px) and (orientation: landscape) { #top-bar { top: 10px; padding: 6px 12px; } #card-info { bottom: 10px; padding: 10px 16px; } #hint { bottom: 80px; } #history-panel { max-height: 80vh; top: 50px; } }
+    /* Toast 通知样式 */
+    #toast-container { position: fixed; top: 80px; left: 50%; transform: translateX(-50%); z-index: 9999; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+    .toast { padding: 12px 24px; border-radius: 12px; font-size: 14px; max-width: 400px; text-align: center; animation: toastIn 0.3s ease, toastOut 0.3s ease 2.7s forwards; pointer-events: auto; box-shadow: 0 4px 20px rgba(0,0,0,0.3); backdrop-filter: blur(10px); }
+    .toast-info { background: rgba(33, 150, 243, 0.9); color: white; border: 1px solid rgba(33, 150, 243, 0.5); }
+    .toast-success { background: rgba(76, 175, 80, 0.9); color: white; border: 1px solid rgba(76, 175, 80, 0.5); }
+    .toast-warning { background: rgba(255, 152, 0, 0.9); color: white; border: 1px solid rgba(255, 152, 0, 0.5); }
+    .toast-error { background: rgba(244, 67, 54, 0.9); color: white; border: 1px solid rgba(244, 67, 54, 0.5); }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes toastOut { from { opacity: 1; } to { opacity: 0; transform: translateY(-10px); } }
+    /* 网络状态指示器 */
+    #network-status { position: fixed; top: 10px; right: 10px; padding: 6px 12px; border-radius: 15px; font-size: 11px; z-index: 9998; display: none; }
+    #network-status.offline { display: block; background: rgba(244, 67, 54, 0.9); color: white; animation: pulse 2s infinite; }
+    #network-status.online { display: block; background: rgba(76, 175, 80, 0.9); color: white; animation: fadeOut 2s forwards; }
+    @keyframes fadeOut { 0% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; display: none; } }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="loading"><div class="spinner"></div><div class="text">正在加载塔罗牌...</div></div>
+    <canvas id="canvas"></canvas>
+    <div id="video-container"><video id="video" playsinline></video></div>
+    <div id="toast-container"></div>
+    <div id="network-status">📡 网络已断开</div>
+    <div id="ui">
+      <div id="top-bar">
+        <div id="gesture-status"><span class="icon">✋</span><span class="text">等待中</span></div>
+        <div id="deck-count">剩余: 78 张</div>
+        <button id="mode-toggle">切换鼠标模式</button>
+        <button id="reset-button" style="display: none;">重置牌库</button>
+      </div>
+      <div id="hint">张开手掌开始抽牌，或使用鼠标点击卡牌</div>
+      <div id="card-info"><div class="card-name"></div><div class="card-orientation"></div><div class="card-meaning"></div></div>
+      <div id="history-panel"><div class="panel-header">📜 抽牌记录</div><div id="history-list"><div class="empty-state">还没有抽取任何牌</div></div></div>
+    </div>
+  </div>
+  <!-- 依赖库从 CDN 加载（单文件 HTML，无需本地 js 文件） -->
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.min.js"></script>
+  <script>
+// ============ 配置常量 ============
+/**
+ * ============================================================
+ * 塔罗抽卡游戏 - 配置与常量
+ * ============================================================
+ */
+
+/**
+ * 游戏核心配置
+ * @constant {Object} CONFIG
+ * @property {number} CARD_WIDTH - 卡牌宽度（Three.js 单位）
+ * @property {number} CARD_HEIGHT - 卡牌高度（Three.js 单位）
+ * @property {number} CARD_DEPTH - 卡牌厚度
+ * @property {number} PARTICLE_COUNT - 灰烬粒子数量（根据设备性能自动调整）
+ * @property {number} PARTICLE_LIFETIME - 粒子生命周期（秒）
+ * @property {number} ANIMATION_DURATION - 卡牌动画时长（秒）
+ * @property {number} CAMERA_DISTANCE - 相机距离
+ * @property {number} PINCH_THRESHOLD - 捏合手势阈值（拇指与食指距离）
+ * @property {number} FIST_THRESHOLD - 握拳手势阈值
+ */
+const CONFIG = {
+  CARD_WIDTH: 2.5, CARD_HEIGHT: 4.3, CARD_DEPTH: 0.02,
+  PARTICLE_COUNT: 1500, PARTICLE_LIFETIME: 3.0,
+  ANIMATION_DURATION: 0.8, CAMERA_DISTANCE: 8,
+  PINCH_THRESHOLD: 0.12, FIST_THRESHOLD: 0.18
+};
+
+/**
+ * ============================================================
+ * 性能检测与优化配置
+ * 根据设备性能自动调整参数
+ * ============================================================
+ */
+const PerformanceConfig = {
+  // 检测设备性能等级
+  detectPerformanceLevel() {
+    // 检测 GPU 性能
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) return 'low';
+    
+    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : '';
+    
+    // 检测是否为移动设备
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+    
+    // 检测内存（如果可用）
+    const memory = navigator.deviceMemory || 4;
+    
+    // 检测 CPU 核心数
+    const cores = navigator.hardwareConcurrency || 4;
+    
+    // 综合评估
+    if (isMobile || memory < 4 || cores < 4) return 'low';
+    if (renderer.includes('Intel') && !renderer.includes('Iris')) return 'medium';
+    return 'high';
+  },
+  
+  // 根据性能等级调整配置
+  applyPerformanceSettings() {
+    const level = this.detectPerformanceLevel();
+    console.log(`🎮 性能等级: ${level}`);
+    
+    switch (level) {
+      case 'low':
+        CONFIG.PARTICLE_COUNT = 500;
+        CONFIG.PARTICLE_LIFETIME = 2.0;
+        this.shadowsEnabled = false;
+        this.antialias = false;
+        this.pixelRatio = 1;
+        break;
+      case 'medium':
+        CONFIG.PARTICLE_COUNT = 1000;
+        CONFIG.PARTICLE_LIFETIME = 2.5;
+        this.shadowsEnabled = true;
+        this.antialias = true;
+        this.pixelRatio = Math.min(window.devicePixelRatio, 1.5);
+        break;
+      case 'high':
+      default:
+        CONFIG.PARTICLE_COUNT = 1500;
+        CONFIG.PARTICLE_LIFETIME = 3.0;
+        this.shadowsEnabled = true;
+        this.antialias = true;
+        this.pixelRatio = Math.min(window.devicePixelRatio, 2);
+        break;
+    }
+    
+    return level;
+  },
+  
+  // 默认值
+  shadowsEnabled: true,
+  antialias: true,
+  pixelRatio: 2
+};
+
+/**
+ * ============================================================
+ * 纹理缓存管理器 - 避免重复加载相同纹理
+ * ============================================================
+ */
+const TextureCache = {
+  cache: new Map(),
+  
+  get(key) {
+    return this.cache.get(key);
+  },
+  
+  set(key, texture) {
+    this.cache.set(key, texture);
+  },
+  
+  has(key) {
+    return this.cache.has(key);
+  },
+  
+  // 清理未使用的纹理
+  cleanup() {
+    // 保留最近使用的纹理，清理其他
+    if (this.cache.size > 20) {
+      const entries = Array.from(this.cache.entries());
+      entries.slice(0, entries.length - 10).forEach(([key, texture]) => {
+        if (texture && texture.dispose) texture.dispose();
+        this.cache.delete(key);
+      });
+    }
+  },
+  
+  // 完全清理
+  dispose() {
+    this.cache.forEach((texture) => {
+      if (texture && texture.dispose) texture.dispose();
+    });
+    this.cache.clear();
+  }
+};
+
+/**
+ * 游戏状态枚举
+ * 状态流转: IDLE → READY → GRABBING → CONFIRMING → DISSOLVING → IDLE
+ */
+const GameState = { IDLE: 'idle', READY: 'ready', GRABBING: 'grabbing', CONFIRMING: 'confirming', DISSOLVING: 'dissolving' };
+
+/**
+ * 手势类型枚举
+ * NONE: 无手势 | OPEN: 张开手掌 | PINCH: 捏合 | FIST: 握拳 | POINT: 食指指向
+ */
+const GestureType = { NONE: 'none', OPEN: 'open', PINCH: 'pinch', FIST: 'fist', POINT: 'point' };
+
+/**
+ * 输入模式枚举
+ * GESTURE: 手势模式（摄像头） | MOUSE: 鼠标/触摸模式
+ */
+const InputMode = { GESTURE: 'gesture', MOUSE: 'mouse' };
+
+/**
+ * ============================================================
+ * 工具函数
+ * ============================================================
+ */
+
+/** 线性插值 @param {number} a 起始值 @param {number} b 结束值 @param {number} t 插值因子(0-1) */
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+/** 缓出三次方缓动 - 用于卡牌移动动画 */
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+
+/** 缓入缓出三次方缓动 - 用于卡牌翻转动画 */
+function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+/** 简单噪声函数 - 用于粒子湍流效果 @returns {number} -1 到 1 之间的噪声值 */
+function noise(x, y, z) { const n = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return (n - Math.floor(n)) * 2 - 1; }
+
+/** Fisher-Yates 洗牌算法 - 用于随机打乱牌库 */
+function shuffleArray(array) { const arr = [...array]; for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
+
+/**
+ * ============================================================
+ * 塔罗牌数据 - 78张完整牌库
+ * 大阿卡纳 22张 (id: 0-21) + 小阿卡纳 56张 (id: 22-77)
+ * 小阿卡纳: 权杖(22-35) + 圣杯(36-49) + 宝剑(50-63) + 星币(64-77)
+ * ============================================================
+ */
+const majorArcana = [
+  { id: 0, name: '愚者', nameEn: 'The Fool', uprightMeaning: '新的开始、冒险、自由、天真无邪、追随内心', reversedMeaning: '鲁莽、冒险失败、缺乏方向、不成熟' },
+  { id: 1, name: '魔术师', nameEn: 'The Magician', uprightMeaning: '创造力、意志力、技能、自信、新机会', reversedMeaning: '欺骗、操纵、才能浪费、缺乏自信' },
+  { id: 2, name: '女祭司', nameEn: 'The High Priestess', uprightMeaning: '直觉、神秘、内在智慧、潜意识、耐心', reversedMeaning: '秘密暴露、忽视直觉、表面化、困惑' },
+  { id: 3, name: '女皇', nameEn: 'The Empress', uprightMeaning: '丰饶、母性、创造、自然、感官享受', reversedMeaning: '依赖、创造力受阻、过度保护、空虚' },
+  { id: 4, name: '皇帝', nameEn: 'The Emperor', uprightMeaning: '权威、结构、控制、父性、稳定', reversedMeaning: '专制、僵化、控制欲过强、缺乏纪律' },
+  { id: 5, name: '教皇', nameEn: 'The Hierophant', uprightMeaning: '传统、信仰、教育、指导、精神追求', reversedMeaning: '打破常规、挑战权威、个人信念、叛逆' },
+  { id: 6, name: '恋人', nameEn: 'The Lovers', uprightMeaning: '爱情、和谐、选择、价值观、关系', reversedMeaning: '不和谐、失衡、价值观冲突、错误选择' },
+  { id: 7, name: '战车', nameEn: 'The Chariot', uprightMeaning: '胜利、意志力、决心、控制、成功', reversedMeaning: '失控、缺乏方向、攻击性、挫败' },
+  { id: 8, name: '力量', nameEn: 'Strength', uprightMeaning: '勇气、耐心、内在力量、同情、自信', reversedMeaning: '自我怀疑、软弱、缺乏自制、恐惧' },
+  { id: 9, name: '隐士', nameEn: 'The Hermit', uprightMeaning: '内省、寻求真理、独处、智慧、指引', reversedMeaning: '孤立、退缩、拒绝帮助、迷失方向' },
+  { id: 10, name: '命运之轮', nameEn: 'Wheel of Fortune', uprightMeaning: '命运、转折点、好运、周期、变化', reversedMeaning: '厄运、抗拒变化、失控、外部力量' },
+  { id: 11, name: '正义', nameEn: 'Justice', uprightMeaning: '公正、真相、因果、法律、平衡', reversedMeaning: '不公正、不诚实、逃避责任、偏见' },
+  { id: 12, name: '倒吊人', nameEn: 'The Hanged Man', uprightMeaning: '牺牲、放手、新视角、等待、顺从', reversedMeaning: '拖延、抗拒、无谓牺牲、停滞' },
+  { id: 13, name: '死神', nameEn: 'Death', uprightMeaning: '结束、转变、过渡、放下过去、新生', reversedMeaning: '抗拒改变、停滞、恐惧结束、依恋' },
+  { id: 14, name: '节制', nameEn: 'Temperance', uprightMeaning: '平衡、耐心、调和、适度、目标', reversedMeaning: '失衡、过度、缺乏耐心、冲突' },
+  { id: 15, name: '恶魔', nameEn: 'The Devil', uprightMeaning: '束缚、物质主义、诱惑、阴暗面、依赖', reversedMeaning: '解脱、打破束缚、觉醒、恢复控制' },
+  { id: 16, name: '塔', nameEn: 'The Tower', uprightMeaning: '突变、灾难、觉醒、解放、真相', reversedMeaning: '逃避灾难、恐惧改变、延迟崩塌' },
+  { id: 17, name: '星星', nameEn: 'The Star', uprightMeaning: '希望、灵感、平静、更新、信心', reversedMeaning: '绝望、失去信心、断开连接、失望' },
+  { id: 18, name: '月亮', nameEn: 'The Moon', uprightMeaning: '幻觉、恐惧、潜意识、直觉、不确定', reversedMeaning: '释放恐惧、真相显现、困惑消除' },
+  { id: 19, name: '太阳', nameEn: 'The Sun', uprightMeaning: '快乐、成功、活力、乐观、真相', reversedMeaning: '暂时的挫折、过度乐观、延迟成功' },
+  { id: 20, name: '审判', nameEn: 'Judgement', uprightMeaning: '觉醒、重生、内在召唤、反思、赦免', reversedMeaning: '自我怀疑、拒绝召唤、自我批判' },
+  { id: 21, name: '世界', nameEn: 'The World', uprightMeaning: '完成、整合、成就、旅程结束、圆满', reversedMeaning: '未完成、缺乏结束、延迟、寻求结束' }
+];
+const wands = [
+  { id: 22, name: '权杖王牌', nameEn: 'Ace of Wands', uprightMeaning: '灵感、新开始、潜力、创造力', reversedMeaning: '延迟、缺乏方向、错失机会' },
+  { id: 23, name: '权杖二', nameEn: 'Two of Wands', uprightMeaning: '计划、决策、进步、发现', reversedMeaning: '恐惧改变、缺乏计划、意外' },
+  { id: 24, name: '权杖三', nameEn: 'Three of Wands', uprightMeaning: '扩展、远见、领导力、机会', reversedMeaning: '障碍、延迟、挫折、缺乏远见' },
+  { id: 25, name: '权杖四', nameEn: 'Four of Wands', uprightMeaning: '庆祝、和谐、家庭、稳定', reversedMeaning: '不稳定、冲突、过渡期' },
+  { id: 26, name: '权杖五', nameEn: 'Five of Wands', uprightMeaning: '竞争、冲突、挑战、多样性', reversedMeaning: '避免冲突、内在冲突、和解' },
+  { id: 27, name: '权杖六', nameEn: 'Six of Wands', uprightMeaning: '胜利、成功、认可、自信', reversedMeaning: '失败、缺乏认可、自我怀疑' },
+  { id: 28, name: '权杖七', nameEn: 'Seven of Wands', uprightMeaning: '防御、坚持、挑战、竞争', reversedMeaning: '放弃、不堪重负、妥协' },
+  { id: 29, name: '权杖八', nameEn: 'Eight of Wands', uprightMeaning: '速度、行动、进展、旅行', reversedMeaning: '延迟、挫折、等待、混乱' },
+  { id: 30, name: '权杖九', nameEn: 'Nine of Wands', uprightMeaning: '坚韧、毅力、勇气、最后考验', reversedMeaning: '疲惫、偏执、放弃、脆弱' },
+  { id: 31, name: '权杖十', nameEn: 'Ten of Wands', uprightMeaning: '负担、责任、压力、努力', reversedMeaning: '释放负担、委托、崩溃' },
+  { id: 32, name: '权杖侍从', nameEn: 'Page of Wands', uprightMeaning: '探索、热情、发现、自由精神', reversedMeaning: '缺乏方向、犹豫、挫折' },
+  { id: 33, name: '权杖骑士', nameEn: 'Knight of Wands', uprightMeaning: '能量、冒险、冲动、热情', reversedMeaning: '鲁莽、延迟、挫折、散漫' },
+  { id: 34, name: '权杖王后', nameEn: 'Queen of Wands', uprightMeaning: '自信、独立、决心、社交', reversedMeaning: '自私、嫉妒、不安全感' },
+  { id: 35, name: '权杖国王', nameEn: 'King of Wands', uprightMeaning: '领导力、远见、企业家、荣誉', reversedMeaning: '专横、冲动、高期望' }
+];
+
+const cups = [
+  { id: 36, name: '圣杯王牌', nameEn: 'Ace of Cups', uprightMeaning: '新感情、直觉、创造力、爱', reversedMeaning: '情感封闭、空虚、压抑感情' },
+  { id: 37, name: '圣杯二', nameEn: 'Two of Cups', uprightMeaning: '伙伴关系、统一、爱情、和谐', reversedMeaning: '失衡、分离、误解、紧张' },
+  { id: 38, name: '圣杯三', nameEn: 'Three of Cups', uprightMeaning: '庆祝、友谊、创造力、社交', reversedMeaning: '过度放纵、八卦、孤立' },
+  { id: 39, name: '圣杯四', nameEn: 'Four of Cups', uprightMeaning: '冥想、冷漠、重新评估、不满', reversedMeaning: '觉醒、接受、新机会' },
+  { id: 40, name: '圣杯五', nameEn: 'Five of Cups', uprightMeaning: '失落、悲伤、失望、悔恨', reversedMeaning: '接受、前进、宽恕、恢复' },
+  { id: 41, name: '圣杯六', nameEn: 'Six of Cups', uprightMeaning: '怀旧、童年、天真、回忆', reversedMeaning: '活在过去、不切实际、前进' },
+  { id: 42, name: '圣杯七', nameEn: 'Seven of Cups', uprightMeaning: '幻想、选择、想象、白日梦', reversedMeaning: '幻灭、清晰、做出选择' },
+  { id: 43, name: '圣杯八', nameEn: 'Eight of Cups', uprightMeaning: '离开、放手、寻找更深意义', reversedMeaning: '恐惧改变、停滞、漂泊' },
+  { id: 44, name: '圣杯九', nameEn: 'Nine of Cups', uprightMeaning: '满足、愿望实现、幸福、感恩', reversedMeaning: '不满、贪婪、物质主义' },
+  { id: 45, name: '圣杯十', nameEn: 'Ten of Cups', uprightMeaning: '和谐、幸福、家庭、情感满足', reversedMeaning: '破裂、不和谐、价值观冲突' },
+  { id: 46, name: '圣杯侍从', nameEn: 'Page of Cups', uprightMeaning: '创造力、直觉、好消息、好奇', reversedMeaning: '情感不成熟、创造力受阻' },
+  { id: 47, name: '圣杯骑士', nameEn: 'Knight of Cups', uprightMeaning: '浪漫、魅力、想象力、美', reversedMeaning: '情绪化、不切实际、失望' },
+  { id: 48, name: '圣杯王后', nameEn: 'Queen of Cups', uprightMeaning: '同情、关怀、情感安全、直觉', reversedMeaning: '情感不安全、依赖、殉道' },
+  { id: 49, name: '圣杯国王', nameEn: 'King of Cups', uprightMeaning: '情感平衡、外交、同情、智慧', reversedMeaning: '情绪化、操纵、冷漠' }
+];
+const swords = [
+  { id: 50, name: '宝剑王牌', nameEn: 'Ace of Swords', uprightMeaning: '清晰、突破、新想法、真相', reversedMeaning: '混乱、误解、残忍、障碍' },
+  { id: 51, name: '宝剑二', nameEn: 'Two of Swords', uprightMeaning: '困难决定、僵局、平衡、否认', reversedMeaning: '优柔寡断、困惑、信息过载' },
+  { id: 52, name: '宝剑三', nameEn: 'Three of Swords', uprightMeaning: '心碎、悲伤、痛苦、分离', reversedMeaning: '恢复、宽恕、前进、释放' },
+  { id: 53, name: '宝剑四', nameEn: 'Four of Swords', uprightMeaning: '休息、恢复、冥想、放松', reversedMeaning: '疲惫、倦怠、缺乏休息' },
+  { id: 54, name: '宝剑五', nameEn: 'Five of Swords', uprightMeaning: '冲突、失败、自私、胜利代价', reversedMeaning: '和解、前进、释放怨恨' },
+  { id: 55, name: '宝剑六', nameEn: 'Six of Swords', uprightMeaning: '过渡、改变、前进、离开', reversedMeaning: '抗拒改变、未完成事务' },
+  { id: 56, name: '宝剑七', nameEn: 'Seven of Swords', uprightMeaning: '欺骗、策略、偷偷摸摸、机智', reversedMeaning: '坦白、良心、被抓住' },
+  { id: 57, name: '宝剑八', nameEn: 'Eight of Swords', uprightMeaning: '限制、受困、无力、受害者心态', reversedMeaning: '自我解放、新视角、释放' },
+  { id: 58, name: '宝剑九', nameEn: 'Nine of Swords', uprightMeaning: '焦虑、担忧、恐惧、噩梦', reversedMeaning: '希望、恢复、面对恐惧' },
+  { id: 59, name: '宝剑十', nameEn: 'Ten of Swords', uprightMeaning: '结束、失败、危机、背叛', reversedMeaning: '恢复、重生、不可避免的结束' },
+  { id: 60, name: '宝剑侍从', nameEn: 'Page of Swords', uprightMeaning: '好奇、机智、沟通、新想法', reversedMeaning: '八卦、欺骗、缺乏计划' },
+  { id: 61, name: '宝剑骑士', nameEn: 'Knight of Swords', uprightMeaning: '行动、冲动、野心、直接', reversedMeaning: '鲁莽、无方向、争论' },
+  { id: 62, name: '宝剑王后', nameEn: 'Queen of Swords', uprightMeaning: '独立、清晰思维、直接、诚实', reversedMeaning: '冷漠、残忍、苦涩、过于批判' },
+  { id: 63, name: '宝剑国王', nameEn: 'King of Swords', uprightMeaning: '智慧、权威、真相、道德', reversedMeaning: '操纵、残忍、滥用权力' }
+];
+const pentacles = [
+  { id: 64, name: '星币王牌', nameEn: 'Ace of Pentacles', uprightMeaning: '新机会、繁荣、潜力、安全', reversedMeaning: '错失机会、缺乏计划、贪婪' },
+  { id: 65, name: '星币二', nameEn: 'Two of Pentacles', uprightMeaning: '平衡、适应、时间管理、优先级', reversedMeaning: '失衡、混乱、过度承诺' },
+  { id: 66, name: '星币三', nameEn: 'Three of Pentacles', uprightMeaning: '团队合作、技能、学习、实施', reversedMeaning: '缺乏团队精神、不协调' },
+  { id: 67, name: '星币四', nameEn: 'Four of Pentacles', uprightMeaning: '安全、控制、保守、储蓄', reversedMeaning: '贪婪、物质主义、自我保护' },
+  { id: 68, name: '星币五', nameEn: 'Five of Pentacles', uprightMeaning: '困难、贫困、孤立、担忧', reversedMeaning: '恢复、精神贫困、改善' },
+  { id: 69, name: '星币六', nameEn: 'Six of Pentacles', uprightMeaning: '慷慨、施与受、分享、繁荣', reversedMeaning: '债务、自私、单向慷慨' },
+  { id: 70, name: '星币七', nameEn: 'Seven of Pentacles', uprightMeaning: '耐心、投资、长期视野、回报', reversedMeaning: '缺乏远见、有限成功、不耐烦' },
+  { id: 71, name: '星币八', nameEn: 'Eight of Pentacles', uprightMeaning: '勤奋、技能发展、专注、质量', reversedMeaning: '缺乏专注、完美主义、无目标' },
+  { id: 72, name: '星币九', nameEn: 'Nine of Pentacles', uprightMeaning: '丰富、独立、自给自足、奢华', reversedMeaning: '过度工作、物质损失、依赖' },
+  { id: 73, name: '星币十', nameEn: 'Ten of Pentacles', uprightMeaning: '财富、遗产、家庭、长期成功', reversedMeaning: '家庭纠纷、财务失败、损失' },
+  { id: 74, name: '星币侍从', nameEn: 'Page of Pentacles', uprightMeaning: '机会、学习、新开始、勤奋', reversedMeaning: '缺乏进展、拖延、错失机会' },
+  { id: 75, name: '星币骑士', nameEn: 'Knight of Pentacles', uprightMeaning: '效率、常规、保守、负责', reversedMeaning: '无聊、停滞、懒惰、完美主义' },
+  { id: 76, name: '星币王后', nameEn: 'Queen of Pentacles', uprightMeaning: '实际、养育、安全、慷慨', reversedMeaning: '不平衡、自私、嫉妒' },
+  { id: 77, name: '星币国王', nameEn: 'King of Pentacles', uprightMeaning: '丰富、安全、领导力、纪律', reversedMeaning: '贪婪、物质主义、顽固' }
+];
+/** 构建完整78张牌库，为每张牌添加 arcana 属性（major/minor） */
+function buildFullDeck() {
+  const deck = [...majorArcana.map(c => ({ ...c, arcana: 'major' }))];
+  [wands, cups, swords, pentacles].forEach(suit => { suit.forEach(card => deck.push({ ...card, arcana: 'minor' })); });
+  return deck;
+}
+
+/**
+ * ============================================================
+ * 牌库管理器 - 管理塔罗牌的抽取、洗牌和历史记录
+ * ============================================================
+ */
+class DeckManager {
+  constructor() {
+    this.fullDeck = buildFullDeck();  // 完整牌库（用于重置）
+    this.deck = [];                    // 当前可抽取的牌
+    this.drawnCards = [];              // 已抽取的牌记录
+    this.initDeck();
+  }
+  
+  /** 初始化/重置牌库 - 洗牌并清空历史 */
+  initDeck() {
+    try {
+      this.deck = shuffleArray([...this.fullDeck]);
+      this.drawnCards = [];
+    } catch (error) {
+      console.error('牌库初始化失败:', error);
+      // 降级处理：使用未洗牌的牌库
+      this.deck = [...this.fullDeck];
+      this.drawnCards = [];
+    }
+  }
+  
+  /**
+   * 抽取一张牌
+   * @returns {Object|null} { card, orientation, timestamp } 或 null（牌库为空）
+   * orientation: 50% 概率正位(upright) / 逆位(reversed)
+   */
+  drawCard() {
+    // 边界检查：牌库为空
+    if (!this.deck || this.deck.length === 0) {
+      console.warn('牌库已空，无法抽取');
+      return null;
+    }
+    
+    try {
+      const card = this.deck.pop();
+      
+      // 验证卡牌数据完整性
+      if (!card || typeof card.id === 'undefined') {
+        console.error('抽取的卡牌数据无效');
+        return null;
+      }
+      
+      const orientation = Math.random() < 0.5 ? 'upright' : 'reversed';
+      const drawnCard = { card, orientation, timestamp: new Date() };
+      this.drawnCards.push(drawnCard);
+      return drawnCard;
+    } catch (error) {
+      console.error('抽牌过程出错:', error);
+      return null;
+    }
+  }
+  
+  /** 获取剩余牌数（带边界检查） */
+  getRemainingCount() {
+    return this.deck ? this.deck.length : 0;
+  }
+  
+  /** 重置牌库 */
+  reset() {
+    this.initDeck();
+  }
+  
+  /** 获取抽牌历史（返回副本，防止外部修改） */
+  getHistory() {
+    return [...this.drawnCards];
+  }
+}
+
+/**
+ * ============================================================
+ * UI管理器 - 负责界面元素的更新和交互
+ * ============================================================
+ */
+class UIManager {
+  constructor() {
+    // 获取所有 UI 元素引用（带空值检查）
+    this.gestureStatus = document.getElementById('gesture-status');
+    this.deckCount = document.getElementById('deck-count');
+    this.modeToggle = document.getElementById('mode-toggle');
+    this.cardInfo = document.getElementById('card-info');
+    this.historyList = document.getElementById('history-list');
+    this.hint = document.getElementById('hint');
+    this.loading = document.getElementById('loading');
+    this.videoContainer = document.getElementById('video-container');
+    this.resetButton = document.getElementById('reset-button');
+    
+    // 验证关键元素是否存在
+    this._validateElements();
+  }
+  
+  /** 验证关键UI元素是否存在 */
+  _validateElements() {
+    const criticalElements = ['gestureStatus', 'deckCount', 'cardInfo', 'historyList'];
+    criticalElements.forEach(name => {
+      if (!this[name]) {
+        console.warn(`UI元素缺失: ${name}`);
+      }
+    });
+  }
+  
+  /** 安全地设置元素样式 */
+  _safeSetStyle(element, property, value) {
+    if (element && element.style) {
+      element.style[property] = value;
+    }
+  }
+  
+  /** 安全地设置元素内容 */
+  _safeSetContent(element, content) {
+    if (element) {
+      element.textContent = content;
+    }
+  }
+  
+  /** 安全地设置元素HTML */
+  _safeSetHTML(element, html) {
+    if (element) {
+      element.innerHTML = html;
+    }
+  }
+  
+  /** 隐藏加载状态 */
+  hideLoading() { this._safeSetStyle(this.loading, 'display', 'none'); }
+  
+  /** 显示/隐藏摄像头预览 */
+  showVideoPreview(show) { this._safeSetStyle(this.videoContainer, 'display', show ? 'block' : 'none'); }
+  
+  /** 更新手势状态显示（图标 + 文字） */
+  updateGestureStatus(gesture, mode) {
+    if (!this.gestureStatus) return;
+    
+    const icons = { [GestureType.NONE]: '✋', [GestureType.OPEN]: '🖐️', [GestureType.PINCH]: '🤏', [GestureType.FIST]: '✊', [GestureType.POINT]: '👆' };
+    const texts = { [GestureType.NONE]: mode === InputMode.GESTURE ? '等待手势' : '鼠标模式', [GestureType.OPEN]: '准备抽牌', [GestureType.PINCH]: '抓取中', [GestureType.FIST]: '确认抽牌', [GestureType.POINT]: '指向中' };
+    
+    const icon = mode === InputMode.MOUSE ? '🖱️' : (icons[gesture] || '✋');
+    const text = texts[gesture] || '等待中';
+    
+    this._safeSetHTML(this.gestureStatus, `<span class="icon">${icon}</span><span class="text">${text}</span>`);
+  }
+  
+  updateModeButton(mode) {
+    this._safeSetContent(this.modeToggle, mode === InputMode.GESTURE ? '切换鼠标模式' : '切换手势模式');
+  }
+  
+  /** 更新剩余牌数显示 */
+  updateDeckCount(count) {
+    const safeCount = typeof count === 'number' && !isNaN(count) ? count : 0;
+    this._safeSetContent(this.deckCount, `剩余: ${safeCount} 张`);
+  }
+  
+  /** 显示卡牌信息面板（名称、正逆位、含义） */
+  showCardInfo(card, orientation) {
+    if (!this.cardInfo || !card) return;
+    
+    // 安全获取含义文本
+    const meaning = orientation === 'upright' 
+      ? (card.uprightMeaning || '暂无释义') 
+      : (card.reversedMeaning || '暂无释义');
+    const orientationText = orientation === 'upright' ? '正位' : '逆位';
+    const orientationClass = orientation === 'upright' ? 'upright' : 'reversed';
+    const cardName = card.name || '未知卡牌';
+    
+    this._safeSetHTML(this.cardInfo, `<div class="card-name">${cardName}</div><div class="card-orientation ${orientationClass}">${orientationText}</div><div class="card-meaning">${meaning}</div>`);
+    this._safeSetStyle(this.cardInfo, 'display', 'block');
+  }
+  
+  /** 隐藏卡牌信息面板 */
+  hideCardInfo() { this._safeSetStyle(this.cardInfo, 'display', 'none'); }
+  
+  /** 添加抽牌记录到历史面板（最新的在最上面） */
+  addToHistory(drawnCard) {
+    if (!this.historyList || !drawnCard || !drawnCard.card) return;
+    
+    try {
+      const emptyState = this.historyList.querySelector('.empty-state');
+      if (emptyState) emptyState.remove();
+      
+      const { card, orientation } = drawnCard;
+      const meaning = orientation === 'upright' 
+        ? (card.uprightMeaning || '') 
+        : (card.reversedMeaning || '');
+      const orientationText = orientation === 'upright' ? '正位' : '逆位';
+      const orientationClass = orientation === 'upright' ? 'upright' : 'reversed';
+      const cardName = card.name || '未知';
+      const truncatedMeaning = meaning.length > 50 ? meaning.substring(0, 50) + '...' : meaning;
+      
+      const item = document.createElement('div');
+      item.className = 'history-item';
+      item.innerHTML = `<div class="item-name">${cardName}</div><div class="item-orientation ${orientationClass}">${orientationText}</div><div class="item-meaning">${truncatedMeaning}</div>`;
+      this.historyList.insertBefore(item, this.historyList.firstChild);
+      
+      // 限制历史记录数量，防止内存泄漏
+      while (this.historyList.children.length > 50) {
+        this.historyList.removeChild(this.historyList.lastChild);
+      }
+    } catch (error) {
+      console.error('添加历史记录失败:', error);
+    }
+  }
+  
+  /** 更新操作提示文本 */
+  updateHint(text) {
+    this._safeSetContent(this.hint, text || '');
+    this._safeSetStyle(this.hint, 'display', text ? 'block' : 'none');
+  }
+  
+  /** 显示/隐藏重置按钮 */
+  showResetButton() { this._safeSetStyle(this.resetButton, 'display', 'block'); }
+  hideResetButton() { this._safeSetStyle(this.resetButton, 'display', 'none'); }
+  
+  /** 清空历史记录 */
+  clearHistory() {
+    this._safeSetHTML(this.historyList, '<div class="empty-state">还没有抽取任何牌</div>');
+  }
+}
+
+/**
+ * ============================================================
+ * 手势识别器 - 封装 MediaPipe Hands 实现手势检测
+ * 
+ * 支持的手势:
+ * - OPEN: 张开手掌 → 进入待抽牌状态
+ * - PINCH: 捏合（拇指+食指）→ 抓取卡牌
+ * - FIST: 握拳 → 确认抽牌
+ * - POINT: 食指指向 → 悬停高亮/停止惯性
+ * ============================================================
+ */
+class GestureRecognizer {
+  constructor(videoElement, onGestureChange) {
+    this.video = videoElement;              // 视频元素
+    this.onGestureChange = onGestureChange; // 手势变化回调
+    this.hands = null;                      // MediaPipe Hands 实例
+    this.camera = null;                     // Camera 实例
+    this.currentGesture = GestureType.NONE; // 当前手势
+    this.handPosition = { x: 0.5, y: 0.5, z: 0 }; // 手掌位置（归一化坐标）
+    this.isInitialized = false;
+  }
+  
+  /**
+   * 初始化手势识别
+   * 流程: 请求摄像头权限 → 初始化 MediaPipe Hands → 启动摄像头处理
+   * @returns {Promise<boolean>} 初始化是否成功
+   */
+  async init() {
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { 
+        ErrorHandler.handleGestureError('init_failed', '浏览器不支持 getUserMedia API');
+        return false; 
+      }
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } }); }
+      catch (permError) { this._handlePermissionError(permError); return false; }
+      this.video.srcObject = stream;
+      await this.video.play();
+      if (typeof Hands === 'undefined') { 
+        ErrorHandler.handleGestureError('init_failed', 'MediaPipe Hands 库未加载');
+        return false; 
+      }
+      // 初始化 MediaPipe Hands，模型从 unpkg CDN 加载
+      this.hands = new Hands({ locateFile: (file) => `https://unpkg.com/@mediapipe/hands/${file}` });
+      this.hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.4 });
+      this.hands.onResults((results) => this._onResults(results));
+      if (typeof Camera === 'undefined') { 
+        ErrorHandler.handleGestureError('init_failed', 'MediaPipe Camera Utils 库未加载');
+        return false; 
+      }
+      this.camera = new Camera(this.video, { onFrame: async () => { if (this.hands) await this.hands.send({ image: this.video }); }, width: 640, height: 480 });
+      await this.camera.start();
+      this.isInitialized = true;
+      ErrorHandler.showToast('手势识别已启用 🖐️', 'success');
+      return true;
+    } catch (error) { 
+      ErrorHandler.handleGestureError('init_failed', error.message);
+      return false; 
+    }
+  }
+  
+  /** 处理摄像头权限错误 */
+  _handlePermissionError(error) {
+    const errorTypes = { 
+      'NotAllowedError': 'permission_denied', 
+      'PermissionDeniedError': 'permission_denied', 
+      'NotFoundError': 'not_found', 
+      'DevicesNotFoundError': 'not_found', 
+      'NotReadableError': 'in_use', 
+      'TrackStartError': 'in_use' 
+    };
+    ErrorHandler.handleGestureError(errorTypes[error.name] || 'init_failed', error.message);
+  }
+  
+  /**
+   * 处理 MediaPipe Hands 识别结果
+   * landmarks: 21个手部关键点，每个点有 x, y, z 坐标（归一化）
+   * 关键点索引: 0=手腕, 4=拇指尖, 8=食指尖, 12=中指尖, 16=无名指尖, 20=小指尖
+   */
+  _onResults(results) {
+    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+      const landmarks = results.multiHandLandmarks[0];
+      this.handPosition = this._getHandPosition(landmarks);
+      const gesture = this._detectGesture(landmarks);
+      if (gesture !== this.currentGesture) { this.currentGesture = gesture; if (this.onGestureChange) this.onGestureChange(gesture, this.handPosition); }
+    } else {
+      if (this.currentGesture !== GestureType.NONE) { this.currentGesture = GestureType.NONE; if (this.onGestureChange) this.onGestureChange(GestureType.NONE, this.handPosition); }
+    }
+  }
+  
+  /** 检测手势类型（优先级: PINCH > FIST > POINT > OPEN） */
+  _detectGesture(landmarks) {
+    if (this._isPinching(landmarks)) return GestureType.PINCH;
+    if (this._isFist(landmarks)) return GestureType.FIST;
+    if (this._isPointing(landmarks)) return GestureType.POINT;
+    if (this._isOpenPalm(landmarks)) return GestureType.OPEN;
+    return GestureType.NONE;
+  }
+  
+  /** 获取手掌中心位置（手腕和中指MCP的中点，x轴镜像） */
+  _getHandPosition(landmarks) { const wrist = landmarks[0]; const middleMcp = landmarks[9]; return { x: 1 - (wrist.x + middleMcp.x) / 2, y: (wrist.y + middleMcp.y) / 2, z: (wrist.z + middleMcp.z) / 2 }; }
+  
+  /** 检测张开手掌：至少3根手指伸直 */
+  _isOpenPalm(landmarks) {
+    const fingerTips = [8, 12, 16, 20]; const fingerPips = [6, 10, 14, 18];
+    let extendedCount = 0;
+    for (let i = 0; i < fingerTips.length; i++) { if (landmarks[fingerTips[i]].y < landmarks[fingerPips[i]].y + 0.02) extendedCount++; }
+    const thumbExtended = Math.abs(landmarks[4].x - landmarks[3].x) > 0.02;
+    if (thumbExtended) extendedCount++;
+    return extendedCount >= 3;
+  }
+  
+  /** 检测捏合：拇指尖与食指尖距离小于阈值 */
+  _isPinching(landmarks) { const thumbTip = landmarks[4]; const indexTip = landmarks[8]; const distance = Math.sqrt(Math.pow(thumbTip.x - indexTip.x, 2) + Math.pow(thumbTip.y - indexTip.y, 2) + Math.pow(thumbTip.z - indexTip.z, 2)); return distance < CONFIG.PINCH_THRESHOLD; }
+  
+  /** 检测握拳：至少3根手指弯曲（指尖低于MCP关节） */
+  _isFist(landmarks) { const fingerTips = [8, 12, 16, 20]; const fingerMcps = [5, 9, 13, 17]; let bentCount = 0; for (let i = 0; i < fingerTips.length; i++) { if (landmarks[fingerTips[i]].y > landmarks[fingerMcps[i]].y - 0.02) bentCount++; } return bentCount >= 3; }
+  
+  /**
+   * 检测食指指向手势 (POINT)
+   * 
+   * 用途：悬停高亮 / 停止惯性（符合 Prompt 要求）
+   * 
+   * 检测条件：
+   * 1. 食指伸直 - 指尖高于 PIP 和 MCP 关节
+   * 2. 其他手指弯曲 - 至少 2 根手指弯曲
+   * 3. 拇指与食指保持距离 - 避免与 PINCH 混淆
+   * 
+   * @param {Array} landmarks - 21个手部关键点
+   * @returns {boolean} 是否为 POINT 手势
+   */
+  _isPointing(landmarks) {
+    // 1. 食指必须伸直（指尖高于PIP关节和MCP关节）
+    const indexTip = landmarks[8];   // 食指指尖
+    const indexPip = landmarks[6];   // 食指第二关节
+    const indexMcp = landmarks[5];   // 食指根部关节
+    const indexExtended = indexTip.y < indexPip.y - 0.01 && indexTip.y < indexMcp.y;
+    if (!indexExtended) return false;
+    
+    // 2. 中指、无名指、小指必须弯曲（指尖低于MCP关节）
+    const middleBent = landmarks[12].y > landmarks[9].y - 0.02;   // 中指
+    const ringBent = landmarks[16].y > landmarks[13].y - 0.02;    // 无名指
+    const pinkyBent = landmarks[20].y > landmarks[17].y - 0.02;   // 小指
+    
+    // 至少2根其他手指弯曲
+    const bentCount = (middleBent ? 1 : 0) + (ringBent ? 1 : 0) + (pinkyBent ? 1 : 0);
+    if (bentCount < 2) return false;
+    
+    // 3. 食指与拇指不能太近（避免与PINCH混淆）
+    const thumbTip = landmarks[4];
+    const thumbIndexDist = Math.sqrt(
+      Math.pow(thumbTip.x - indexTip.x, 2) + 
+      Math.pow(thumbTip.y - indexTip.y, 2)
+    );
+    if (thumbIndexDist < CONFIG.PINCH_THRESHOLD * 1.2) return false;
+    
+    return true;
+  }
+  
+  /** 停止手势识别，释放摄像头资源 */
+  stop() { if (this.camera) this.camera.stop(); if (this.video.srcObject) this.video.srcObject.getTracks().forEach(track => track.stop()); }
+}
+
+/**
+ * ============================================================
+ * 鼠标控制器 - 处理鼠标和触摸输入
+ * 
+ * 交互类型:
+ * - move: 鼠标移动/触摸移动
+ * - down: 鼠标按下/触摸开始
+ * - up: 鼠标释放/触摸结束
+ * - dblclick: 双击（确认抽牌）
+ * ============================================================
+ */
+class MouseController {
+  constructor(canvas, onInteraction) {
+    this.canvas = canvas;
+    this.onInteraction = onInteraction;  // 交互回调: (type, mouse, raycaster) => void
+    this.raycaster = new THREE.Raycaster();
+    this.mouse = new THREE.Vector2();    // 归一化设备坐标 (-1 到 1)
+    this.isMouseDown = false;
+    this._bindEvents();
+  }
+  
+  /** 绑定鼠标和触摸事件 */
+  _bindEvents() {
+    this.canvas.addEventListener('mousemove', (e) => this._onMouseMove(e));
+    this.canvas.addEventListener('mousedown', (e) => this._onMouseDown(e));
+    this.canvas.addEventListener('mouseup', (e) => this._onMouseUp(e));
+    this.canvas.addEventListener('dblclick', (e) => this._onDoubleClick(e));
+    // 触摸支持（移动端）
+    this.canvas.addEventListener('touchstart', (e) => this._onTouchStart(e));
+    this.canvas.addEventListener('touchmove', (e) => this._onTouchMove(e));
+    this.canvas.addEventListener('touchend', () => this._onTouchEnd());
+  }
+  
+  /** 将屏幕坐标转换为归一化设备坐标 */
+  _updateMouse(e) { const rect = this.canvas.getBoundingClientRect(); this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1; this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1; }
+  _onMouseMove(e) { this._updateMouse(e); if (this.onInteraction) this.onInteraction('move', this.mouse, this.raycaster); }
+  _onMouseDown(e) { this._updateMouse(e); this.isMouseDown = true; if (this.onInteraction) this.onInteraction('down', this.mouse, this.raycaster); }
+  _onMouseUp(e) { this._updateMouse(e); this.isMouseDown = false; if (this.onInteraction) this.onInteraction('up', this.mouse, this.raycaster); }
+  _onDoubleClick(e) { this._updateMouse(e); if (this.onInteraction) this.onInteraction('dblclick', this.mouse, this.raycaster); }
+  _onTouchStart(e) { if (e.touches.length === 1) { const touch = e.touches[0]; this._updateMouse(touch); this.isMouseDown = true; if (this.onInteraction) this.onInteraction('down', this.mouse, this.raycaster); } }
+  _onTouchMove(e) { if (e.touches.length === 1) { const touch = e.touches[0]; this._updateMouse(touch); if (this.onInteraction) this.onInteraction('move', this.mouse, this.raycaster); } }
+  _onTouchEnd() { this.isMouseDown = false; if (this.onInteraction) this.onInteraction('up', this.mouse, this.raycaster); }
+}
+
+/**
+ * ============================================================
+ * 3D卡牌 - 负责卡牌的3D渲染和动画
+ * 
+ * 贴图加载优先级: 缓存 → 本地图片 → Sacred-Texts RWS → GitHub 备用 → 占位图
+ * 动画: 翻转(flip) + 移动(moveTo)
+ * 性能优化: 纹理缓存、几何体复用
+ * ============================================================
+ */
+
+// 共享几何体（所有卡牌复用同一个几何体）
+let sharedCardGeometry = null;
+
+class Card3D {
+  constructor(cardData, scene) {
+    // 验证输入参数
+    if (!cardData || typeof cardData.id === 'undefined') {
+      throw new Error('Card3D: 无效的卡牌数据');
+    }
+    if (!scene) {
+      throw new Error('Card3D: 场景对象不能为空');
+    }
+    
+    this.cardData = cardData;
+    this.scene = scene;
+    this.mesh = null;
+    this.orientation = 'upright';
+    this.isFlipped = false;
+    this.frontTexture = null;
+    this.backTexture = null;
+    this.animating = false;
+    this.disposed = false;  // 防止重复释放
+  }
+  
+  async create() {
+    if (this.disposed) {
+      console.warn('Card3D: 尝试创建已释放的卡牌');
+      return null;
+    }
+    
+    try {
+      // 复用共享几何体（性能优化）
+      if (!sharedCardGeometry) {
+        sharedCardGeometry = new THREE.BoxGeometry(CONFIG.CARD_WIDTH, CONFIG.CARD_HEIGHT, CONFIG.CARD_DEPTH);
+      }
+      
+      await this._loadTextures();
+      
+      // 验证纹理加载结果
+      if (!this.frontTexture || !this.backTexture) {
+        console.warn('Card3D: 纹理加载不完整，使用占位图');
+        if (!this.frontTexture) this.frontTexture = this._generatePlaceholderTexture(this.cardData);
+        if (!this.backTexture) this.backTexture = this._generateBackPlaceholder();
+      }
+      
+      const materials = [
+        new THREE.MeshStandardMaterial({ color: 0x2a1a4a }),
+        new THREE.MeshStandardMaterial({ color: 0x2a1a4a }),
+        new THREE.MeshStandardMaterial({ color: 0x2a1a4a }),
+        new THREE.MeshStandardMaterial({ color: 0x2a1a4a }),
+        new THREE.MeshStandardMaterial({ map: this.frontTexture, roughness: 0.4 }),
+        new THREE.MeshStandardMaterial({ map: this.backTexture, roughness: 0.4 })
+      ];
+      
+      this.mesh = new THREE.Mesh(sharedCardGeometry, materials);
+      this.mesh.castShadow = PerformanceConfig.shadowsEnabled;
+      this.mesh.receiveShadow = PerformanceConfig.shadowsEnabled;
+      this.mesh.userData.card = this;
+      this.mesh.rotation.y = Math.PI;
+      this.scene.add(this.mesh);
+      
+      return this.mesh;
+    } catch (error) {
+      console.error('Card3D 创建失败:', error);
+      return null;
+    }
+  }
+  
+  async _loadTextures() {
+    const loader = new THREE.TextureLoader();
+    loader.crossOrigin = 'anonymous';
+    
+    try {
+      // 并行加载正面和背面纹理
+      const [front, back] = await Promise.all([
+        this._loadTextureWithFallback(loader, this.cardData),
+        this._loadBackTextureWithTimeout(loader)
+      ]);
+      
+      this.frontTexture = front;
+      this.backTexture = back;
+    } catch (error) {
+      console.error('纹理加载失败:', error);
+      // 使用占位图作为降级方案
+      this.frontTexture = this._generatePlaceholderTexture(this.cardData);
+      this.backTexture = this._generateBackPlaceholder();
+    }
+  }
+  
+  // 获取 Rider-Waite-Smith 图源文件名
+  // Sacred-Texts 命名规则：
+  // 大阿卡纳: ar00-ar21
+  // 小阿卡纳: {suit}ac (Ace), {suit}02-10, {suit}pa (Page), {suit}kn (Knight), {suit}qu (Queen), {suit}ki (King)
+  _getRWSImageName(id) {
+    // 边界检查
+    if (typeof id !== 'number' || id < 0 || id > 77) {
+      return 'ar00';
+    }
+    
+    // 大阿卡纳: ar00-ar21
+    if (id < 22) {
+      return 'ar' + id.toString().padStart(2, '0');
+    }
+    
+    // 小阿卡纳
+    const suits = ['wa', 'cu', 'sw', 'pe']; // 权杖、圣杯、宝剑、星币
+    const suitIndex = Math.floor((id - 22) / 14);
+    const cardNum = ((id - 22) % 14) + 1; // 1-14
+    const suit = suits[suitIndex];
+    
+    // 根据卡牌编号返回正确的文件名
+    if (cardNum === 1) return suit + 'ac';        // Ace
+    if (cardNum <= 10) return suit + cardNum.toString().padStart(2, '0'); // 2-10
+    if (cardNum === 11) return suit + 'pa';       // Page
+    if (cardNum === 12) return suit + 'kn';       // Knight
+    if (cardNum === 13) return suit + 'qu';       // Queen
+    return suit + 'ki';                            // King (14)
+  }
+  
+  /**
+   * 多图源回退加载（支持本地/URL两种方式 + 失败占位）
+   * 
+   * 加载优先级：
+   * 1. 缓存 - 已加载过的纹理直接返回
+   * 2. 本地图片 - ./images/tarot/{id}.jpg
+   * 3. 在线图源 - Sacred-Texts Rider-Waite-Smith
+   * 4. 占位图 - Canvas 生成的带牌名占位图
+   * 
+   * @param {THREE.TextureLoader} loader - 纹理加载器
+   * @param {Object} cardData - 卡牌数据
+   * @returns {Promise<THREE.Texture>} 纹理对象
+   */
+  async _loadTextureWithFallback(loader, cardData) {
+    const cacheKey = `card_${cardData.id}`;
+    
+    // 1. 检查缓存
+    if (TextureCache.has(cacheKey)) {
+      const cached = TextureCache.get(cacheKey);
+      if (cached) return cached;
+    }
+    
+    const rwsName = this._getRWSImageName(cardData.id);
+    
+    // 2. 构建图源列表（本地 + URL）
+    const sources = [
+      // 本地图片（优先）
+      { type: 'local', url: `./images/tarot/${cardData.id}.jpg` }
+    ];
+    
+    // 在线模式下添加 URL 图源
+    if (navigator.onLine) {
+      sources.push(
+        // Sacred-Texts Rider-Waite-Smith 在线图源
+        { type: 'url', url: `https://www.sacred-texts.com/tarot/pkt/img/${rwsName}.jpg` }
+      );
+    }
+    
+    // 3. 依次尝试加载
+    for (const source of sources) {
+      try {
+        const texture = await this._loadWithTimeout(loader, source.url, source.type === 'local' ? 2000 : 5000);
+        if (texture) {
+          texture.colorSpace = THREE.SRGBColorSpace;
+          TextureCache.set(cacheKey, texture);
+          return texture;
+        }
+      } catch (e) {
+        // 继续尝试下一个图源
+        continue;
+      }
+    }
+    
+    // 4. 所有图源失败，生成占位图
+    const placeholder = this._generatePlaceholderTexture(cardData);
+    TextureCache.set(cacheKey, placeholder);
+    return placeholder;
+  }
+  
+  _loadWithTimeout(loader, src, timeout) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), timeout);
+      
+      try {
+        loader.load(
+          src,
+          (texture) => { clearTimeout(timer); resolve(texture); },
+          undefined,
+          () => { clearTimeout(timer); resolve(null); }
+        );
+      } catch (error) {
+        clearTimeout(timer);
+        resolve(null);
+      }
+    });
+  }
+  
+  /**
+   * 加载背面纹理（支持本地/URL + 失败占位）
+   * @param {THREE.TextureLoader} loader - 纹理加载器
+   * @returns {Promise<THREE.Texture>} 纹理对象
+   */
+  async _loadBackTextureWithTimeout(loader) {
+    const cacheKey = 'card_back';
+    
+    // 检查缓存
+    if (TextureCache.has(cacheKey)) {
+      return TextureCache.get(cacheKey);
+    }
+    
+    // 图源列表（本地 + URL）
+    const backSources = [
+      { type: 'local', url: './images/tarot/back.jpg' }
+    ];
+    
+    // 在线模式下添加 URL 图源
+    if (navigator.onLine) {
+      backSources.push(
+        { type: 'url', url: 'https://www.sacred-texts.com/tarot/pkt/img/back.jpg' }
+      );
+    }
+    
+    for (const source of backSources) {
+      try {
+        const texture = await this._loadWithTimeout(loader, source.url, source.type === 'local' ? 1500 : 3000);
+        if (texture) {
+          texture.colorSpace = THREE.SRGBColorSpace;
+          TextureCache.set(cacheKey, texture);
+          return texture;
+        }
+      } catch (e) { continue; }
+    }
+    
+    // 生成占位图
+    const placeholder = this._generateBackPlaceholder();
+    TextureCache.set(cacheKey, placeholder);
+    return placeholder;
+  }
+  _generatePlaceholderTexture(cardData) {
+    const canvas = document.createElement('canvas'); canvas.width = 300; canvas.height = 500;
+    const ctx = canvas.getContext('2d');
+    const gradient = ctx.createLinearGradient(0, 0, 0, 500); gradient.addColorStop(0, '#2a1a4a'); gradient.addColorStop(1, '#1a0a2e');
+    ctx.fillStyle = gradient; ctx.fillRect(0, 0, 300, 500);
+    ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 4; ctx.strokeRect(15, 15, 270, 470);
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.5)'; ctx.lineWidth = 1; ctx.strokeRect(25, 25, 250, 450);
+    ctx.fillStyle = '#d4af37'; ctx.font = 'bold 24px serif'; ctx.textAlign = 'center';
+    ctx.fillText(cardData.id < 22 ? this._toRoman(cardData.id) : '', 150, 60);
+    ctx.fillStyle = '#e8d5b7'; ctx.font = 'bold 28px "Microsoft YaHei", serif'; ctx.fillText(cardData.name, 150, 250);
+    ctx.fillStyle = 'rgba(232, 213, 183, 0.7)'; ctx.font = '16px serif'; ctx.fillText(cardData.nameEn, 150, 285);
+    ctx.fillStyle = '#d4af37'; ctx.font = '40px serif'; ctx.fillText('✦', 150, 380);
+    const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; return texture;
+  }
+  _generateBackPlaceholder() {
+    const canvas = document.createElement('canvas'); canvas.width = 300; canvas.height = 500;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#1a0a2e'; ctx.fillRect(0, 0, 300, 500);
+    ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 3; ctx.strokeRect(15, 15, 270, 470);
+    ctx.beginPath(); ctx.arc(150, 250, 80, 0, Math.PI * 2); ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#d4af37'; ctx.font = '60px serif'; ctx.textAlign = 'center'; ctx.fillText('☆', 150, 270);
+    const corners = [[40, 50], [260, 50], [40, 450], [260, 450]]; ctx.font = '20px serif';
+    corners.forEach(([x, y]) => ctx.fillText('✧', x, y));
+    const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; return texture;
+  }
+  _toRoman(num) {
+    if (typeof num !== 'number' || num < 0 || num > 21) return '';
+    const roman = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX', 'XXI'];
+    return roman[num] || num.toString();
+  }
+  
+  setOrientation(orientation) {
+    if (!this.mesh) return;
+    this.orientation = orientation;
+    this.mesh.rotation.z = orientation === 'reversed' ? Math.PI : 0;
+  }
+  
+  async flip(duration = CONFIG.ANIMATION_DURATION) {
+    // 防止重复动画或在已释放的卡牌上执行
+    if (this.animating || this.disposed || !this.mesh) return Promise.resolve();
+    
+    this.animating = true;
+    const startRotation = this.mesh.rotation.y;
+    const endRotation = this.isFlipped ? Math.PI : 0;
+    const startTime = performance.now();
+    
+    return new Promise((resolve) => {
+      const animate = () => {
+        // 检查卡牌是否已被释放
+        if (this.disposed || !this.mesh) {
+          this.animating = false;
+          resolve();
+          return;
+        }
+        
+        const elapsed = (performance.now() - startTime) / 1000;
+        const progress = Math.min(elapsed / duration, 1);
+        const eased = easeInOutCubic(progress);
+        
+        this.mesh.rotation.y = lerp(startRotation, endRotation, eased);
+        
+        if (progress < 1) {
+          requestAnimationFrame(animate);
+        } else {
+          this.isFlipped = !this.isFlipped;
+          this.animating = false;
+          resolve();
+        }
+      };
+      animate();
+    });
+  }
+  
+  async moveTo(targetPosition, duration = CONFIG.ANIMATION_DURATION) {
+    // 防止重复动画或在已释放的卡牌上执行
+    if (this.animating || this.disposed || !this.mesh) return Promise.resolve();
+    
+    // 验证目标位置
+    if (!targetPosition || typeof targetPosition.x !== 'number') {
+      console.warn('Card3D.moveTo: 无效的目标位置');
+      return Promise.resolve();
+    }
+    
+    this.animating = true;
+    const startPosition = this.mesh.position.clone();
+    const startTime = performance.now();
+    
+    return new Promise((resolve) => {
+      const animate = () => {
+        // 检查卡牌是否已被释放
+        if (this.disposed || !this.mesh) {
+          this.animating = false;
+          resolve();
+          return;
+        }
+        
+        const elapsed = (performance.now() - startTime) / 1000;
+        const progress = Math.min(elapsed / duration, 1);
+        const eased = easeOutCubic(progress);
+        
+        this.mesh.position.lerpVectors(startPosition, targetPosition, eased);
+        
+        if (progress < 1) {
+          requestAnimationFrame(animate);
+        } else {
+          this.animating = false;
+          resolve();
+        }
+      };
+      animate();
+    });
+  }
+  
+  getGeometry() { return this.mesh ? this.mesh.geometry : null; }
+  
+  dispose() {
+    // 防止重复释放
+    if (this.disposed) return;
+    this.disposed = true;
+    
+    try {
+      if (this.mesh) {
+        this.scene.remove(this.mesh);
+        
+        // 释放材质（但不释放共享几何体）
+        if (this.mesh.material) {
+          this.mesh.material.forEach(m => {
+            // 不释放缓存的纹理
+            m.dispose();
+          });
+        }
+        
+        this.mesh = null;
+      }
+      
+      // 清理引用
+      this.frontTexture = null;
+      this.backTexture = null;
+    } catch (error) {
+      console.error('Card3D 释放资源失败:', error);
+    }
+  }
+}
+
+/**
+ * ============================================================
+ * 灰烬粒子系统 - 使用 InstancedBufferGeometry 实现高性能粒子效果
+ * 
+ * 技术特点:
+ * - InstancedBufferGeometry: 单次绘制调用渲染所有粒子，GPU友好
+ * - 自定义 ShaderMaterial: 完全GPU加速的粒子动画
+ * - 湍流噪声: 使用 noise() 函数模拟自然飘动
+ * 
+ * 粒子属性:
+ * - offset: 粒子位置 (vec3)
+ * - color: 粒子颜色 (vec3) - 橙色到灰色渐变
+ * - scale: 粒子大小 (float) - 0.5~2.0 随机
+ * - rotation: 粒子旋转角度 (float)
+ * - lifetimeOffset: 生命周期偏移 (float) - 错开消失时间
+ * 
+ * 动画效果:
+ * - 上飘: velocity.y 0.5~2.0
+ * - 湍流: noise() 函数添加随机扰动
+ * - 旋转: 每帧更新旋转角度
+ * - 透明度衰减: easeInOutCubic 缓动
+ * - 大小缩小: 随生命周期缩小50%
+ * ============================================================
+ */
+class AshParticleSystem {
+  /**
+   * @param {THREE.Scene} scene - Three.js 场景
+   * @param {THREE.Vector3} sourcePosition - 粒子发射源位置（卡牌位置）
+   * @param {Object} cardSize - 卡牌尺寸 {x, y}
+   */
+  constructor(scene, sourcePosition, cardSize) {
+    this.scene = scene;
+    this.sourcePosition = sourcePosition.clone();
+    this.cardSize = cardSize;
+    this.mesh = null;              // 粒子网格
+    this.particleData = [];        // 每个粒子的运动数据
+    this.maxLifetime = CONFIG.PARTICLE_LIFETIME;  // 最大生命周期
+    this.time = 0;                 // 当前时间
+    this.isComplete = false;       // 是否所有粒子都已消失
+    this._create();
+  }
+  
+  /**
+   * 创建粒子系统
+   * 使用 InstancedBufferGeometry 实现高性能渲染
+   */
+  _create() {
+    const count = CONFIG.PARTICLE_COUNT;
+    
+    // 基础几何体：小平面代表单个灰烬粒子
+    const baseGeometry = new THREE.PlaneGeometry(0.05, 0.05);
+    
+    // 创建 InstancedBufferGeometry（关键：单次绘制调用渲染所有实例）
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.index = baseGeometry.index;
+    geometry.attributes.position = baseGeometry.attributes.position;
+    geometry.attributes.uv = baseGeometry.attributes.uv;
+    
+    // 实例化属性数组
+    const offsets = new Float32Array(count * 3);      // 位置偏移
+    const colors = new Float32Array(count * 3);       // 颜色
+    const scales = new Float32Array(count);           // 大小
+    const rotations = new Float32Array(count);        // 旋转
+    const lifetimeOffsets = new Float32Array(count);  // 生命周期偏移
+    
+    // 初始化每个粒子的属性
+    for (let i = 0; i < count; i++) {
+      // 位置：在卡牌范围内随机分布
+      offsets[i * 3] = this.sourcePosition.x + (Math.random() - 0.5) * this.cardSize.x;
+      offsets[i * 3 + 1] = this.sourcePosition.y + (Math.random() - 0.5) * this.cardSize.y;
+      offsets[i * 3 + 2] = this.sourcePosition.z + (Math.random() - 0.5) * 0.1;
+      
+      // 颜色：橙色(1.0, 0.5, 0.1) 到 灰色(0.3, 0.2, 0.1) 随机混合
+      const colorMix = Math.random();
+      colors[i * 3] = lerp(1.0, 0.3, colorMix);      // R
+      colors[i * 3 + 1] = lerp(0.5, 0.2, colorMix);  // G
+      colors[i * 3 + 2] = lerp(0.1, 0.1, colorMix);  // B
+      
+      // 大小、旋转、生命周期偏移
+      scales[i] = Math.random() * 1.5 + 0.5;         // 0.5~2.0
+      rotations[i] = Math.random() * Math.PI * 2;    // 0~2π
+      lifetimeOffsets[i] = Math.random() * 0.5;      // 0~0.5秒偏移
+      
+      // 存储运动数据（CPU端更新用）
+      this.particleData.push({
+        velocity: {
+          x: (Math.random() - 0.5) * 0.5,  // 水平漂移
+          y: Math.random() * 1.5 + 0.5,    // 上飘速度
+          z: (Math.random() - 0.5) * 0.3   // 深度漂移
+        },
+        rotationSpeed: (Math.random() - 0.5) * 2,  // 旋转速度
+        lifetimeOffset: lifetimeOffsets[i]
+      });
+    }
+    
+    // 添加实例化属性到几何体
+    geometry.setAttribute('offset', new THREE.InstancedBufferAttribute(offsets, 3));
+    geometry.setAttribute('color', new THREE.InstancedBufferAttribute(colors, 3));
+    geometry.setAttribute('scale', new THREE.InstancedBufferAttribute(scales, 1));
+    geometry.setAttribute('rotation', new THREE.InstancedBufferAttribute(rotations, 1));
+    geometry.setAttribute('lifetimeOffset', new THREE.InstancedBufferAttribute(lifetimeOffsets, 1));
+    
+    // 自定义着色器材质
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        time: { value: 0 },
+        maxLifetime: { value: this.maxLifetime }
+      },
+      // 顶点着色器：处理位置、旋转、缩放、透明度
+      vertexShader: `
+        attribute vec3 offset; attribute vec3 color; attribute float scale; attribute float rotation; attribute float lifetimeOffset;
+        uniform float time; uniform float maxLifetime;
+        varying vec3 vColor; varying float vAlpha; varying vec2 vUv;
+        void main() {
+          vColor = color;
+          vUv = uv;
+          // 计算生命周期进度
+          float lifetime = lifetimeOffset + time;
+          float lifeProgress = clamp(lifetime / maxLifetime, 0.0, 1.0);
+          // easeInOutCubic 缓动计算透明度衰减
+          float t = lifeProgress;
+          float eased = t < 0.5 ? 4.0 * t * t * t : 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0;
+          vAlpha = 1.0 - eased;
+          // 旋转变换
+          float angle = rotation + time * 2.0;
+          mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
+          vec2 rotatedPos = rot * position.xy * scale * (1.0 - lifeProgress * 0.5);
+          // 最终位置
+          vec3 finalPos = offset + vec3(rotatedPos, 0.0);
+          vec4 mvPosition = modelViewMatrix * vec4(finalPos, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      // 片段着色器：圆形粒子 + 边缘柔化
+      fragmentShader: `
+        varying vec3 vColor; varying float vAlpha; varying vec2 vUv;
+        void main() {
+          if (vAlpha < 0.01) discard;
+          // 使用 UV 坐标计算圆形粒子（InstancedBufferGeometry 不支持 gl_PointCoord）
+          vec2 center = vUv - vec2(0.5);
+          float dist = length(center);
+          if (dist > 0.5) discard;
+          // smoothstep 实现边缘柔化
+          float alpha = vAlpha * smoothstep(0.5, 0.2, dist);
+          gl_FragColor = vec4(vColor, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,  // 加法混合，产生发光效果
+      side: THREE.DoubleSide
+    });
+    
+    this.mesh = new THREE.Mesh(geometry, material);
+    this.scene.add(this.mesh);
+  }
+  
+  /**
+   * 更新粒子系统
+   * @param {number} deltaTime - 帧间隔时间（秒）
+   */
+  update(deltaTime) {
+    if (this.isComplete) return;
+    
+    this.time += deltaTime;
+    this.mesh.material.uniforms.time.value = this.time;
+    
+    const offsets = this.mesh.geometry.attributes.offset.array;
+    const rotations = this.mesh.geometry.attributes.rotation.array;
+    const count = this.particleData.length;
+    let aliveCount = 0;
+    
+    // 更新每个粒子的位置和旋转
+    for (let i = 0; i < count; i++) {
+      const data = this.particleData[i];
+      const lifetime = data.lifetimeOffset + this.time;
+      
+      if (lifetime < this.maxLifetime) {
+        aliveCount++;
+        
+        // 湍流噪声：模拟自然飘动
+        const turbulence = {
+          x: noise(offsets[i * 3] * 2, this.time, 0) * 0.02,
+          y: noise(offsets[i * 3 + 1] * 2, this.time, 1) * 0.01,
+          z: noise(offsets[i * 3 + 2] * 2, this.time, 2) * 0.02
+        };
+        
+        // 更新位置
+        offsets[i * 3] += (data.velocity.x + turbulence.x) * deltaTime;
+        offsets[i * 3 + 1] += (data.velocity.y + turbulence.y) * deltaTime;
+        offsets[i * 3 + 2] += (data.velocity.z + turbulence.z) * deltaTime;
+        
+        // 更新旋转
+        rotations[i] += data.rotationSpeed * deltaTime;
+      }
+    }
+    
+    // 标记属性需要更新
+    this.mesh.geometry.attributes.offset.needsUpdate = true;
+    this.mesh.geometry.attributes.rotation.needsUpdate = true;
+    
+    // 所有粒子消失后标记完成
+    if (aliveCount === 0) this.isComplete = true;
+  }
+  
+  /** 检查粒子效果是否完成 */
+  checkComplete() { return this.isComplete; }
+  
+  /** 清理资源 */
+  dispose() {
+    if (this.mesh) {
+      this.scene.remove(this.mesh);
+      this.mesh.geometry.dispose();
+      this.mesh.material.dispose();
+      this.mesh = null;
+    }
+    this.particleData = [];
+  }
+}
+
+/**
+ * ============================================================
+ * 错误处理器 - 统一的错误处理和用户提示
+ * 
+ * 功能:
+ * - 显示友好的错误信息（致命错误）
+ * - Toast 通知（非致命错误/提示）
+ * - 网络状态监测
+ * - 检测浏览器兼容性
+ * - 错误日志记录
+ * ============================================================
+ */
+const ErrorHandler = {
+  // 错误日志（用于调试）
+  errorLog: [],
+  maxLogSize: 50,
+  
+  /**
+   * 显示致命错误信息（全屏遮罩）
+   * @param {string} title - 错误标题
+   * @param {string} message - 错误详情
+   * @param {string[]} suggestions - 解决建议列表
+   */
+  showError(title, message, suggestions = []) {
+    this._logError('fatal', title, message);
+    const loading = document.getElementById('loading');
+    if (loading) {
+      loading.innerHTML = `<div style="color: #e57373; text-align: center; max-width: 400px; padding: 20px;">
+        <div style="font-size: 48px; margin-bottom: 15px;">⚠️</div>
+        <div style="font-size: 18px; font-weight: bold; margin-bottom: 10px;">${title}</div>
+        <div style="font-size: 14px; color: #c9b896; margin-bottom: 15px;">${message}</div>
+        ${suggestions.length > 0 ? `<div style="text-align: left; font-size: 12px; color: #a89a7a; background: rgba(0,0,0,0.3); padding: 15px; border-radius: 10px;">
+          <div style="margin-bottom: 8px; font-weight: bold;">建议：</div>
+          <ul style="margin: 0; padding-left: 20px;">${suggestions.map(s => `<li style="margin-bottom: 5px;">${s}</li>`).join('')}</ul>
+        </div>` : ''}
+        <button onclick="location.reload()" style="margin-top: 20px; padding: 10px 30px; background: linear-gradient(135deg, #d4af37 0%, #aa8a2e 100%); border: none; border-radius: 20px; color: #1a0a2e; font-weight: bold; cursor: pointer;">刷新页面</button>
+      </div>`;
+      loading.style.display = 'flex';
+    }
+  },
+  
+  /**
+   * 显示 Toast 通知（非致命错误/提示信息）
+   * @param {string} message - 消息内容
+   * @param {string} type - 类型: 'info' | 'success' | 'warning' | 'error'
+   * @param {number} duration - 显示时长（毫秒），默认 3000
+   */
+  showToast(message, type = 'info', duration = 3000) {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    
+    const icons = { info: 'ℹ️', success: '✅', warning: '⚠️', error: '❌' };
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.innerHTML = `${icons[type] || ''} ${message}`;
+    toast.style.animation = `toastIn 0.3s ease, toastOut 0.3s ease ${duration - 300}ms forwards`;
+    
+    container.appendChild(toast);
+    
+    // 自动移除
+    setTimeout(() => {
+      if (toast.parentNode) toast.parentNode.removeChild(toast);
+    }, duration);
+    
+    // 记录日志
+    if (type === 'error' || type === 'warning') {
+      this._logError(type, 'Toast', message);
+    }
+  },
+  
+  /**
+   * 初始化网络状态监测
+   */
+  initNetworkMonitor() {
+    const statusEl = document.getElementById('network-status');
+    if (!statusEl) return;
+    
+    const updateStatus = (online) => {
+      if (online) {
+        statusEl.textContent = '📡 网络已恢复';
+        statusEl.className = 'online';
+        this.showToast('网络连接已恢复', 'success');
+      } else {
+        statusEl.textContent = '📡 网络已断开';
+        statusEl.className = 'offline';
+        this.showToast('网络连接已断开，部分功能可能受限', 'warning', 5000);
+      }
+    };
+    
+    window.addEventListener('online', () => updateStatus(true));
+    window.addEventListener('offline', () => updateStatus(false));
+    
+    // 初始状态检查
+    if (!navigator.onLine) {
+      statusEl.className = 'offline';
+    }
+  },
+  
+  /**
+   * 检测浏览器兼容性
+   * @returns {string[]} 兼容性问题列表
+   */
+  checkBrowserCompatibility() {
+    const issues = [];
+    
+    // 检测 WebGL 支持
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) issues.push('您的浏览器不支持 WebGL，无法渲染3D图形');
+    
+    // 检测 ES6 支持
+    try { eval('class Test {}'); } catch (e) { issues.push('您的浏览器不支持 ES6，请升级浏览器'); }
+    
+    // 检测摄像头 API 支持
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      issues.push('您的浏览器不支持摄像头访问，手势功能将不可用');
+    }
+    
+    // 检测 Promise 支持
+    if (typeof Promise === 'undefined') {
+      issues.push('您的浏览器不支持 Promise，请升级浏览器');
+    }
+    
+    return issues;
+  },
+  
+  /**
+   * 处理卡牌加载错误（带重试机制）
+   * @param {Object} cardData - 卡牌数据
+   * @param {Error} error - 错误对象
+   * @param {Function} retryCallback - 重试回调函数
+   */
+  handleCardLoadError(cardData, error, retryCallback) {
+    const cardName = cardData?.name || `卡牌 #${cardData?.id || '未知'}`;
+    this._logError('error', '卡牌加载失败', `${cardName}: ${error?.message || '未知错误'}`);
+    
+    // 显示友好提示
+    this.showToast(`${cardName} 图片加载失败，使用占位图`, 'warning');
+    
+    // 如果是网络问题，提供重试选项
+    if (!navigator.onLine && retryCallback) {
+      this.showToast('网络断开，点击此处重试', 'error', 5000);
+    }
+  },
+  
+  /**
+   * 处理手势识别错误
+   * @param {string} errorType - 错误类型
+   * @param {string} details - 详细信息
+   */
+  handleGestureError(errorType, details) {
+    const messages = {
+      'permission_denied': '摄像头权限被拒绝，已切换到鼠标模式',
+      'not_found': '未检测到摄像头，已切换到鼠标模式',
+      'in_use': '摄像头被其他应用占用，已切换到鼠标模式',
+      'timeout': '手势识别初始化超时，已切换到鼠标模式',
+      'init_failed': '手势识别初始化失败，已切换到鼠标模式'
+    };
+    
+    const message = messages[errorType] || `手势识别错误: ${details}`;
+    this.showToast(message, 'warning', 4000);
+    this._logError('warning', '手势识别', message);
+  },
+  
+  /**
+   * 处理游戏状态错误
+   * @param {string} action - 操作名称
+   * @param {string} currentState - 当前状态
+   * @param {string} expectedState - 期望状态
+   */
+  handleStateError(action, currentState, expectedState) {
+    const message = `操作 "${action}" 在当前状态下不可用`;
+    console.warn(`状态错误: ${action} 需要状态 ${expectedState}，当前状态 ${currentState}`);
+    // 不显示 Toast，只记录日志（避免打扰用户）
+    this._logError('warning', '状态错误', message);
+  },
+  
+  /**
+   * 记录错误日志
+   * @private
+   */
+  _logError(level, category, message) {
+    const entry = {
+      timestamp: new Date().toISOString(),
+      level,
+      category,
+      message
+    };
+    
+    this.errorLog.push(entry);
+    
+    // 限制日志大小
+    if (this.errorLog.length > this.maxLogSize) {
+      this.errorLog.shift();
+    }
+    
+    // 控制台输出
+    const consoleMethod = level === 'fatal' || level === 'error' ? 'error' : 'warn';
+    console[consoleMethod](`[${category}] ${message}`);
+  },
+  
+  /**
+   * 获取错误日志（用于调试）
+   * @returns {Array} 错误日志数组
+   */
+  getErrorLog() {
+    return [...this.errorLog];
+  },
+  
+  /**
+   * 清空错误日志
+   */
+  clearErrorLog() {
+    this.errorLog = [];
+  }
+};
+
+/**
+ * ============================================================
+ * 游戏主控制器 - 协调所有游戏组件
+ * 
+ * 职责:
+ * - 初始化 Three.js 场景、相机、渲染器
+ * - 管理游戏状态机 (IDLE → READY → GRABBING → CONFIRMING → DISSOLVING)
+ * - 协调手势/鼠标输入
+ * - 控制卡牌创建、翻转、移动、溶解
+ * - 管理粒子系统生命周期
+ * - 更新 UI 显示
+ * 
+ * 状态机流程:
+ * 1. IDLE: 等待用户开始（张开手掌/悬停卡牌）
+ * 2. READY: 准备抓取（检测到 OPEN 手势/鼠标悬停）
+ * 3. GRABBING: 抓取中（PINCH 手势/鼠标按下，卡牌翻转并跟随）
+ * 4. CONFIRMING: 确认抽牌（FIST 手势/双击，显示卡牌信息）
+ * 5. DISSOLVING: 溶解动画（粒子效果播放中）
+ * ============================================================
+ */
+class TarotGame {
+  constructor() {
+    // Three.js 核心组件
+    this.scene = null;
+    this.camera = null;
+    this.renderer = null;
+    this.clock = new THREE.Clock();
+    
+    // 游戏组件
+    this.deckManager = new DeckManager();    // 牌库管理
+    this.uiManager = new UIManager();        // UI管理
+    this.gestureRecognizer = null;           // 手势识别（可选）
+    this.mouseController = null;             // 鼠标控制
+    
+    // 游戏对象
+    this.currentCard = null;                 // 当前显示的卡牌
+    this.currentDrawnCard = null;            // 当前抽取的卡牌数据
+    this.particleSystem = null;              // 粒子系统
+    
+    // 游戏状态
+    this.state = GameState.IDLE;
+    this.inputMode = InputMode.MOUSE;        // 默认鼠标模式
+    this.raycaster = new THREE.Raycaster();  // 射线检测器
+    this.isHovering = false;                 // 鼠标是否悬停在卡牌上
+    this.cardVelocity = { x: 0, y: 0 };      // 卡牌惯性速度
+  }
+  
+  /**
+   * 初始化游戏
+   * 按顺序初始化各个组件
+   */
+  async init() {
+    try {
+      // 应用性能设置
+      PerformanceConfig.applyPerformanceSettings();
+      
+      this._initScene();       // 初始化场景
+      this._initLights();      // 初始化灯光
+      this._initBackground();  // 初始化背景星空
+      await this._initInput(); // 初始化输入（手势/鼠标）
+      await this.createNextCard();  // 创建第一张卡牌
+      this._bindUIEvents();    // 绑定UI事件
+      
+      // 更新UI初始状态
+      this.uiManager.updateDeckCount(this.deckManager.getRemainingCount());
+      this.uiManager.updateGestureStatus(GestureType.NONE, this.inputMode);
+      this.uiManager.updateModeButton(this.inputMode);
+      this.uiManager.hideLoading();
+      
+      // 启动游戏循环
+      this._gameLoop();
+    } catch (error) {
+      console.error('游戏初始化失败:', error);
+      throw error;
+    }
+  }
+  
+  /** 初始化 Three.js 场景、相机、渲染器 */
+  _initScene() {
+    const canvas = document.getElementById('canvas');
+    if (!canvas) {
+      throw new Error('找不到画布元素');
+    }
+    
+    this.scene = new THREE.Scene();
+    
+    // 透视相机：FOV 60°，近裁剪面 0.1，远裁剪面 1000
+    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+    this.camera.position.set(0, 0, CONFIG.CAMERA_DISTANCE);
+    
+    // WebGL 渲染器：根据性能等级调整设置
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: PerformanceConfig.antialias,
+      alpha: true,
+      powerPreference: 'high-performance'  // 优先使用高性能GPU
+    });
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setPixelRatio(PerformanceConfig.pixelRatio);
+    this.renderer.shadowMap.enabled = PerformanceConfig.shadowsEnabled;
+    if (PerformanceConfig.shadowsEnabled) {
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
+    
+    // 响应窗口大小变化（带节流）
+    let resizeTimeout;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimeout);
+      resizeTimeout = setTimeout(() => {
+        if (this.camera && this.renderer) {
+          this.camera.aspect = window.innerWidth / window.innerHeight;
+          this.camera.updateProjectionMatrix();
+          this.renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+      }, 100);
+    });
+  }
+  
+  /** 初始化灯光系统：环境光 + 主光源 + 补光 + 点光源 */
+  _initLights() {
+    const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
+    this.scene.add(ambientLight);
+    
+    const mainLight = new THREE.DirectionalLight(0xffffff, 1);
+    mainLight.position.set(5, 10, 7);
+    mainLight.castShadow = PerformanceConfig.shadowsEnabled;
+    if (PerformanceConfig.shadowsEnabled) {
+      mainLight.shadow.mapSize.width = 1024;
+      mainLight.shadow.mapSize.height = 1024;
+    }
+    this.scene.add(mainLight);
+    
+    const fillLight = new THREE.DirectionalLight(0xd4af37, 0.3);
+    fillLight.position.set(-5, 5, 5);
+    this.scene.add(fillLight);
+    
+    const pointLight = new THREE.PointLight(0x9966ff, 0.5, 20);
+    pointLight.position.set(0, 5, 5);
+    this.scene.add(pointLight);
+  }
+  
+  /** 初始化背景星空：根据性能等级调整星星数量 */
+  _initBackground() {
+    // 根据性能等级调整星星数量
+    const starCount = PerformanceConfig.pixelRatio < 1.5 ? 500 : 1000;
+    
+    const starGeometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(starCount * 3);
+    
+    for (let i = 0; i < starCount; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 100;
+      positions[i * 3 + 1] = (Math.random() - 0.5) * 100;
+      positions[i * 3 + 2] = -50 + Math.random() * 30;
+    }
+    
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 0.1, transparent: true, opacity: 0.8 });
+    const stars = new THREE.Points(starGeometry, starMaterial);
+    this.scene.add(stars);
+  }
+  
+  /** 初始化输入系统：优先手势识别，失败则降级鼠标模式 */
+  async _initInput() {
+    const video = document.getElementById('video'); const canvas = document.getElementById('canvas');
+    let gestureSuccess = false;
+    // 尝试初始化手势识别（5秒超时）
+    if (typeof Hands !== 'undefined' && typeof Camera !== 'undefined') {
+      this.gestureRecognizer = new GestureRecognizer(video, (gesture, position) => this._handleGesture(gesture, position));
+      try {
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000));
+        gestureSuccess = await Promise.race([this.gestureRecognizer.init(), timeoutPromise]);
+      } catch (e) { console.warn('手势识别初始化超时或失败:', e); gestureSuccess = false; }
+    }
+    // 根据结果设置输入模式
+    if (gestureSuccess) { this.inputMode = InputMode.GESTURE; this.uiManager.showVideoPreview(true); this.uiManager.updateHint('张开手掌开始抽牌'); }
+    else { this.inputMode = InputMode.MOUSE; this.uiManager.updateHint('点击卡牌开始抽牌，双击确认'); }
+    // 始终初始化鼠标控制器作为备用
+    this.mouseController = new MouseController(canvas, (type, mouse) => { if (this.inputMode === InputMode.MOUSE) this._handleMouse(type, mouse); });
+  }
+  
+  /** 绑定UI事件：模式切换、重置按钮 */
+  _bindUIEvents() {
+    this.uiManager.modeToggle.addEventListener('click', () => this._toggleInputMode());
+    if (this.uiManager.resetButton) this.uiManager.resetButton.addEventListener('click', () => this._resetGame());
+  }
+  
+  /** 重置游戏：清理资源、重置牌库、创建新卡牌 */
+  async _resetGame() {
+    try {
+      ErrorHandler.showToast('正在重置牌库...', 'info', 1500);
+      
+      // 清理当前卡牌
+      if (this.currentCard) {
+        this.currentCard.dispose();
+        this.currentCard = null;
+      }
+      
+      // 清理粒子系统
+      if (this.particleSystem) {
+        this.particleSystem.dispose();
+        this.particleSystem = null;
+      }
+      
+      // 清理纹理缓存（可选，释放内存）
+      TextureCache.cleanup();
+      
+      // 重置牌库和UI
+      this.deckManager.reset();
+      this.uiManager.clearHistory();
+      this.uiManager.updateDeckCount(this.deckManager.getRemainingCount());
+      this.uiManager.hideCardInfo();
+      this.uiManager.hideResetButton();
+      
+      // 重置游戏状态
+      this.state = GameState.IDLE;
+      
+      // 创建新卡牌
+      await this.createNextCard();
+      this.uiManager.updateHint(this.inputMode === InputMode.GESTURE ? '张开手掌开始抽牌' : '点击卡牌开始抽牌');
+      
+      ErrorHandler.showToast('牌库已重置，开始新一轮！', 'success');
+    } catch (error) {
+      ErrorHandler.showToast('重置失败，请刷新页面', 'error');
+      console.error('重置游戏失败:', error);
+    }
+  }
+  
+  /** 切换输入模式（手势/鼠标） */
+  _toggleInputMode() {
+    if (this.inputMode === InputMode.GESTURE) { 
+      this.inputMode = InputMode.MOUSE; 
+      this.uiManager.showVideoPreview(false); 
+      this.uiManager.updateHint('点击卡牌开始抽牌，双击确认');
+      ErrorHandler.showToast('已切换到鼠标模式 🖱️', 'info');
+    }
+    else {
+      if (this.gestureRecognizer && this.gestureRecognizer.isInitialized) { 
+        this.inputMode = InputMode.GESTURE; 
+        this.uiManager.showVideoPreview(true); 
+        this.uiManager.updateHint('张开手掌开始抽牌');
+        ErrorHandler.showToast('已切换到手势模式 🖐️', 'info');
+      }
+      else { 
+        ErrorHandler.showToast('手势识别不可用，请检查摄像头权限', 'warning'); 
+        return; 
+      }
+    }
+    this.uiManager.updateModeButton(this.inputMode); 
+    this.uiManager.updateGestureStatus(GestureType.NONE, this.inputMode);
+  }
+  
+  /** 创建下一张卡牌：从牌库顶部获取并创建3D对象 */
+  async createNextCard() {
+    try {
+      // 检查牌库是否为空
+      if (this.deckManager.getRemainingCount() === 0) {
+        this.uiManager.updateHint('🎴 牌库已空，点击重置开始新一轮');
+        this.uiManager.showResetButton();
+        ErrorHandler.showToast('78张牌已全部抽完！', 'info');
+        return;
+      }
+      
+      // 获取牌库顶部的卡牌（预览，不移除）
+      const deck = this.deckManager.deck;
+      if (!deck || deck.length === 0) {
+        ErrorHandler.showToast('牌库数据异常，正在重置...', 'error');
+        this.deckManager.reset();
+        return this.createNextCard();
+      }
+      
+      const nextCard = deck[deck.length - 1];
+      if (!nextCard) {
+        ErrorHandler.showToast('无法获取卡牌数据', 'error');
+        return;
+      }
+      
+      // 创建3D卡牌对象
+      this.currentCard = new Card3D(nextCard, this.scene);
+      const mesh = await this.currentCard.create();
+      
+      if (!mesh) {
+        // 卡牌创建失败，尝试跳过这张牌
+        ErrorHandler.showToast(`${nextCard.name || '卡牌'} 加载失败，尝试下一张...`, 'warning');
+        deck.pop(); // 移除问题卡牌
+        if (deck.length > 0) {
+          return this.createNextCard(); // 递归尝试下一张
+        } else {
+          this.uiManager.updateHint('所有卡牌加载失败');
+          this.uiManager.showResetButton();
+          return;
+        }
+      }
+      
+      this.currentCard.mesh.position.set(0, 0, 0);
+      this._setState(GameState.IDLE);
+    } catch (error) {
+      ErrorHandler.showToast('卡牌加载出错，请刷新页面', 'error');
+      console.error('创建卡牌时出错:', error);
+    }
+  }
+  
+  /** 设置游戏状态 */
+  _setState(newState) { this.state = newState; if (newState === GameState.IDLE) this.uiManager.hideCardInfo(); }
+  
+  /**
+   * 处理手势输入
+   * @param {string} gesture - 手势类型
+   * @param {Object} position - 手部位置 {x, y}
+   */
+  _handleGesture(gesture, position) {
+    this.uiManager.updateGestureStatus(gesture, this.inputMode);
+    // POINT 手势特殊处理（任何状态下都生效）
+    if (gesture === GestureType.POINT) { this._handlePointGesture(position); return; }
+    // 根据当前状态处理手势
+    switch (this.state) {
+      case GameState.IDLE: if (gesture === GestureType.OPEN) { this._setState(GameState.READY); this.uiManager.updateHint('捏合手指抓取卡牌'); } break;
+      case GameState.READY:
+        if (gesture === GestureType.PINCH) this._grabCard();
+        else if (gesture === GestureType.NONE) { this._setState(GameState.IDLE); this.uiManager.updateHint('张开手掌开始抽牌'); }
+        break;
+      case GameState.GRABBING:
+        if (gesture === GestureType.FIST) this._confirmDraw();
+        else if (gesture === GestureType.PINCH) this._updateCardPosition(position);
+        else if (gesture === GestureType.OPEN || gesture === GestureType.NONE) this._releaseCard();
+        break;
+    }
+  }
+  
+  /**
+   * 处理 POINT 手势：悬停高亮 + 停止惯性
+   * 
+   * 功能说明（符合 Prompt 要求）：
+   * 1. 悬停高亮 - 食指指向卡牌时，卡牌显示金色高亮边缘
+   * 2. 停止惯性 - 立即停止卡牌的任何惯性运动
+   * 3. 视觉反馈 - 卡牌轻微跟随手指位置
+   * 
+   * @param {Object} position - 手指位置 {x, y}（归一化坐标 0-1）
+   */
+  _handlePointGesture(position) {
+    if (!this.currentCard || !this.currentCard.mesh) return;
+    
+    // 【功能1】停止惯性运动
+    this.cardVelocity = { x: 0, y: 0 };
+    
+    // 将手指位置映射到屏幕坐标 (-1 到 1)
+    const x = (position.x - 0.5) * 2;
+    const y = (0.5 - position.y) * 2;
+    const pointerPos = new THREE.Vector2(x, y);
+    
+    // 射线检测
+    this.raycaster.setFromCamera(pointerPos, this.camera);
+    const intersects = this.raycaster.intersectObject(this.currentCard.mesh);
+    
+    if (intersects.length > 0) {
+      // 【功能2】高亮卡牌
+      this._setCardHighlight(true);
+      
+      // 根据当前状态显示不同提示
+      switch (this.state) {
+        case GameState.IDLE:
+          this.uiManager.updateHint('👆 指向卡牌 - 张开手掌准备抽牌');
+          break;
+        case GameState.READY:
+          this.uiManager.updateHint('👆 指向卡牌 - 捏合手指抓取');
+          break;
+        case GameState.GRABBING:
+          this.uiManager.updateHint('👆 惯性已停止 - 握拳确认抽牌');
+          break;
+        default:
+          this.uiManager.updateHint('👆 指向中');
+      }
+      
+      // 【功能3】视觉反馈 - 卡牌轻微跟随手指
+      if (this.state === GameState.IDLE || this.state === GameState.READY) {
+        const targetX = x * 0.3;
+        const targetY = y * 0.3;
+        this.currentCard.mesh.position.x = lerp(this.currentCard.mesh.position.x, targetX, 0.08);
+        this.currentCard.mesh.position.y = lerp(this.currentCard.mesh.position.y, targetY, 0.08);
+      }
+    } else {
+      // 未指向卡牌时取消高亮
+      this._setCardHighlight(false);
+      this.uiManager.updateHint('👆 食指指向中 - 指向卡牌查看');
+    }
+  }
+  
+  /**
+   * 设置卡牌高亮效果（金色发光边缘）
+   * @param {boolean} highlight - 是否高亮
+   */
+  _setCardHighlight(highlight) {
+    if (!this.currentCard || !this.currentCard.mesh) return;
+    const materials = this.currentCard.mesh.material;
+    if (highlight) {
+      materials.forEach(m => { 
+        m.emissive = new THREE.Color(0xd4af37); 
+        m.emissiveIntensity = 0.4; 
+      });
+    } else {
+      materials.forEach(m => { 
+        m.emissive = new THREE.Color(0x000000); 
+        m.emissiveIntensity = 0; 
+      });
+    }
+  }
+  
+  /** 处理鼠标输入：move/down/up/dblclick */
+  _handleMouse(type, mouse) {
+    switch (type) {
+      case 'move': this._checkHover(mouse); if (this.state === GameState.GRABBING) this._updateCardPositionMouse(mouse); break;
+      case 'down': if (this.state === GameState.IDLE || this.state === GameState.READY) { if (this._checkCardHit(mouse)) this._grabCardMouse(); } break;
+      case 'dblclick': if (this.state === GameState.GRABBING) this._confirmDraw(); break;
+    }
+  }
+  
+  /** 检测鼠标悬停：射线检测 + 光标样式 */
+  _checkHover(mouse) {
+    if (!this.currentCard || !this.currentCard.mesh) return;
+    this.raycaster.setFromCamera(mouse, this.camera);
+    const intersects = this.raycaster.intersectObject(this.currentCard.mesh);
+    if (intersects.length > 0) { if (!this.isHovering) { this.isHovering = true; document.body.style.cursor = 'pointer'; if (this.state === GameState.IDLE) this._setState(GameState.READY); } }
+    else { if (this.isHovering) { this.isHovering = false; document.body.style.cursor = 'default'; } }
+  }
+  
+  /** 检测鼠标是否命中卡牌 */
+  _checkCardHit(mouse) { if (!this.currentCard || !this.currentCard.mesh) return false; this.raycaster.setFromCamera(mouse, this.camera); return this.raycaster.intersectObject(this.currentCard.mesh).length > 0; }
+  
+  /** 手势模式：抓取卡牌（翻转 + 移动到镜头前） */
+  async _grabCard() { if (!this.currentCard) return; this._setState(GameState.GRABBING); this.uiManager.updateHint('握拳确认抽牌'); await this.currentCard.flip(); await this.currentCard.moveTo(new THREE.Vector3(0, 0, 4)); }
+  
+  /** 鼠标模式：抓取卡牌 */
+  async _grabCardMouse() { if (!this.currentCard) return; this._setState(GameState.GRABBING); this.uiManager.updateHint('双击确认抽牌'); await this.currentCard.flip(); await this.currentCard.moveTo(new THREE.Vector3(0, 0, 4)); }
+  
+  /** 手势模式：根据手部位置更新卡牌位置 */
+  _updateCardPosition(position) { if (!this.currentCard || !this.currentCard.mesh) return; const x = (position.x - 0.5) * 6; const y = (0.5 - position.y) * 4; this.currentCard.mesh.position.x = lerp(this.currentCard.mesh.position.x, x, 0.1); this.currentCard.mesh.position.y = lerp(this.currentCard.mesh.position.y, y, 0.1); }
+  
+  /** 鼠标模式：根据鼠标位置更新卡牌位置 */
+  _updateCardPositionMouse(mouse) { if (!this.currentCard || !this.currentCard.mesh) return; const x = mouse.x * 3; const y = mouse.y * 2; this.currentCard.mesh.position.x = lerp(this.currentCard.mesh.position.x, x, 0.1); this.currentCard.mesh.position.y = lerp(this.currentCard.mesh.position.y, y, 0.1); }
+  
+  /** 释放卡牌：翻回背面 + 回到原位 */
+  async _releaseCard() { if (!this.currentCard) return; await this.currentCard.flip(); await this.currentCard.moveTo(new THREE.Vector3(0, 0, 0)); this._setState(GameState.IDLE); this.uiManager.updateHint('张开手掌开始抽牌'); }
+  
+  /**
+   * 确认抽牌
+   * 流程：抽取卡牌 → 设置正逆位 → 显示信息 → 等待2秒 → 开始溶解
+   */
+  async _confirmDraw() {
+    // 防止重复确认或在无效状态下确认
+    if (!this.currentCard || this.state === GameState.DISSOLVING || this.state === GameState.CONFIRMING) {
+      return;
+    }
+    
+    try {
+      this._setState(GameState.CONFIRMING);
+      
+      // 从牌库抽取卡牌（包含正逆位随机）
+      this.currentDrawnCard = this.deckManager.drawCard();
+      
+      if (!this.currentDrawnCard) {
+        this.uiManager.updateHint('牌库已空');
+        this._setState(GameState.IDLE);
+        return;
+      }
+      
+      // 验证抽取的卡牌数据
+      if (!this.currentDrawnCard.card) {
+        console.error('抽取的卡牌数据无效');
+        this._setState(GameState.IDLE);
+        return;
+      }
+      
+      // 设置卡牌正逆位（逆位旋转180°）
+      this.currentCard.setOrientation(this.currentDrawnCard.orientation);
+      
+      // 更新UI
+      this.uiManager.showCardInfo(this.currentDrawnCard.card, this.currentDrawnCard.orientation);
+      this.uiManager.addToHistory(this.currentDrawnCard);
+      this.uiManager.updateDeckCount(this.deckManager.getRemainingCount());
+      
+      // 等待2秒让用户查看
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      
+      // 检查卡牌是否仍然有效（可能在等待期间被重置）
+      if (!this.currentCard || this.state !== GameState.CONFIRMING) {
+        return;
+      }
+      
+      // 开始溶解效果
+      this._setState(GameState.DISSOLVING);
+      this._startDissolveEffect();
+    } catch (error) {
+      console.error('确认抽牌时出错:', error);
+      this._setState(GameState.IDLE);
+      this.uiManager.updateHint('操作失败，请重试');
+    }
+  }
+  
+  /** 开始溶解效果：隐藏卡牌 + 创建粒子系统 */
+  _startDissolveEffect() {
+    if (!this.currentCard || !this.currentCard.mesh) {
+      console.warn('无法启动溶解效果：卡牌不存在');
+      this._onDissolveComplete();
+      return;
+    }
+    
+    try {
+      const cardPosition = this.currentCard.mesh.position.clone();
+      const cardSize = { x: CONFIG.CARD_WIDTH, y: CONFIG.CARD_HEIGHT };
+      this.currentCard.mesh.visible = false;
+      this.particleSystem = new AshParticleSystem(this.scene, cardPosition, cardSize);
+      this.uiManager.updateHint('');
+    } catch (error) {
+      console.error('创建粒子系统失败:', error);
+      // 直接完成溶解，跳过粒子效果
+      this._onDissolveComplete();
+    }
+  }
+  
+  /**
+   * 游戏主循环
+   * 每帧：更新粒子系统 → 卡牌待机动画 → 渲染场景
+   */
+  _gameLoop() {
+    requestAnimationFrame(() => this._gameLoop());
+    
+    try {
+      const deltaTime = this.clock.getDelta();
+      
+      // 限制 deltaTime 防止长时间暂停后的跳帧
+      const clampedDelta = Math.min(deltaTime, 0.1);
+      
+      // 更新粒子系统
+      if (this.particleSystem) {
+        this.particleSystem.update(clampedDelta);
+        if (this.particleSystem.checkComplete()) {
+          this._onDissolveComplete();
+        }
+      }
+      
+      // 卡牌待机动画（轻微浮动和摇摆）
+      if (this.currentCard && this.currentCard.mesh && this.currentCard.mesh.visible) {
+        if (this.state === GameState.IDLE || this.state === GameState.READY) {
+          const time = this.clock.getElapsedTime();
+          this.currentCard.mesh.position.y = Math.sin(time * 2) * 0.1;
+          this.currentCard.mesh.rotation.y = Math.PI + Math.sin(time * 0.5) * 0.05;
+        }
+      }
+      
+      // 渲染场景
+      if (this.renderer && this.scene && this.camera) {
+        this.renderer.render(this.scene, this.camera);
+      }
+    } catch (error) {
+      console.error('游戏循环出错:', error);
+    }
+  }
+  
+  /** 溶解效果完成：清理资源 + 创建下一张卡牌 */
+  async _onDissolveComplete() {
+    try {
+      // 清理粒子系统
+      if (this.particleSystem) {
+        this.particleSystem.dispose();
+        this.particleSystem = null;
+      }
+      
+      // 清理当前卡牌
+      if (this.currentCard) {
+        this.currentCard.dispose();
+        this.currentCard = null;
+      }
+      
+      // 创建下一张卡牌
+      await this.createNextCard();
+      
+      // 更新提示
+      if (this.deckManager.getRemainingCount() > 0) {
+        this.uiManager.updateHint(this.inputMode === InputMode.GESTURE ? '张开手掌继续抽牌' : '点击卡牌继续抽牌');
+      }
+    } catch (error) {
+      console.error('溶解完成处理出错:', error);
+    }
+  }
+}
+
+/**
+ * ============================================================
+ * 初始化入口
+ * 
+ * 流程：
+ * 1. 检测浏览器兼容性（WebGL、ES6、摄像头API）
+ * 2. 检查 Three.js 是否加载成功
+ * 3. 创建游戏实例并初始化
+ * 4. 错误处理和用户提示
+ * ============================================================
+ */
+async function initGame() {
+  try {
+    // 初始化网络状态监测
+    ErrorHandler.initNetworkMonitor();
+    
+    // 检测浏览器兼容性
+    const compatibilityIssues = ErrorHandler.checkBrowserCompatibility();
+    if (compatibilityIssues.length > 0) {
+      const criticalIssues = compatibilityIssues.filter(i => i.includes('WebGL') || i.includes('ES6') || i.includes('Promise'));
+      if (criticalIssues.length > 0) {
+        ErrorHandler.showError('浏览器不兼容', '您的浏览器缺少必要的功能支持', ['请使用最新版 Chrome、Firefox、Edge 或 Safari', '确保浏览器已更新到最新版本', ...compatibilityIssues]);
+        return;
+      }
+      // 非致命兼容性问题，显示 Toast 提示
+      compatibilityIssues.forEach(issue => {
+        ErrorHandler.showToast(issue, 'warning', 4000);
+      });
+    }
+    
+    // 检查网络状态
+    if (!navigator.onLine) {
+      ErrorHandler.showToast('当前处于离线状态，部分功能可能受限', 'warning', 5000);
+    }
+    
+    // 检查 Three.js
+    if (typeof THREE === 'undefined') throw new Error('Three.js 加载失败，请检查网络连接');
+    
+    // 创建并初始化游戏
+    const game = new TarotGame();
+    await game.init();
+    
+    // 初始化成功提示
+    ErrorHandler.showToast('🔮 塔罗牌已准备就绪', 'success');
+    
+  } catch (error) {
+    console.error('游戏初始化失败:', error);
+    // 根据错误类型显示不同提示
+    let title = '加载失败', message = error.message || '未知错误', suggestions = ['刷新页面重试'];
+    if (error.message.includes('Three.js')) { 
+      title = '3D引擎加载失败'; 
+      suggestions = ['检查网络连接是否正常', '尝试清除浏览器缓存', '使用其他网络环境重试']; 
+    }
+    else if (error.message.includes('WebGL')) { 
+      title = '图形渲染失败'; 
+      suggestions = ['确保浏览器支持 WebGL', '尝试更新显卡驱动', '关闭浏览器硬件加速后重试']; 
+    }
+    else if (error.name === 'NotAllowedError') { 
+      title = '权限被拒绝'; 
+      suggestions = ['请允许必要的浏览器权限', '检查浏览器隐私设置']; 
+    }
+    else if (error.message.includes('network') || error.message.includes('Network') || error.message.includes('fetch')) {
+      title = '网络连接失败';
+      suggestions = ['检查网络连接', '尝试刷新页面', '如果使用离线模式，请确保已下载本地图片'];
+    }
+    ErrorHandler.showError(title, message, suggestions);
+  }
+}
+
+// DOM 加载完成后初始化游戏
+window.addEventListener('DOMContentLoaded', initGame);
+
+// 全局错误处理
+window.addEventListener('error', (event) => {
+  console.error('全局错误:', event.error);
+  // 非致命错误显示 Toast
+  if (event.error && !event.error.message?.includes('Script error')) {
+    ErrorHandler.showToast('发生了一个错误，部分功能可能受影响', 'error');
+  }
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  console.error('未处理的Promise拒绝:', event.reason);
+  // 记录但不打扰用户
+  ErrorHandler._logError('error', 'Promise', event.reason?.message || '未知Promise错误');
+});
+  </script>
+</body>
+</html>

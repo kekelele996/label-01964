@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  tarot-game:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tarot-card-game
+    ports:
+      - "8081:80"
+    restart: unless-stopped
+    # 支持多平台构建 (amd64/arm64)
+    platform: linux/amd64
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
